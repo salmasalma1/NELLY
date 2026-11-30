@@ -1,52 +1,12 @@
-# NELLY
-
-**An intelligent multi-agent assistant that lets people with motor and visual impairments command their
-computer through natural language.** NELLY perceives the screen, orchestrates complex tasks, and executes
-them autonomously, with rigorous verification and human-in-the-loop safety at every step.
-
-> "Open Notepad, type my note, and save it as notes.txt"
-> NELLY plans it, opens the app, finds the right controls on the screen, types, saves, checks the result,
-> and tells you exactly what happened.
-
-> **Project status:** graduation project in active development. The full flow runs end to end in dry run, and
-> individual live steps have worked on a real Windows machine. A complete live task has not succeeded yet.
-> Every unfinished part is labelled in the code and in every report (`mock`, `interim`, `skipped`,
-> `dry_run`, `fake`) and is never shown as success. The [component status](#component-status) table shows
-> what is built and what is next.
-
----
-
-## Why NELLY
-
-Using a computer means pointing, clicking and reading small text. For someone who cannot use a mouse
-comfortably, or cannot see the screen clearly, every task becomes a barrier. NELLY removes that barrier:
-you say what you want, and the assistant does the pointing, clicking and reading for you. It stays honest
-and under your control. It asks before anything risky, you can stop it at any moment, and it never claims a
-task is finished unless it really is.
-
 ## The system at a glance
 
-NELLY is built by three teams around one loop: **Plan → Delegate → Perceive → Act → Verify → Report.**
+built by three teams around one loop: **Plan → Delegate → Perceive → Act → Verify → Report.**
 
 ```
 TaskRequest -> Director (plan) -> Plan check -> Delegate -> Worker -> Verify step -> next | replan | escalate -> Finalize
 
 Worker (one per sub-goal):  Perceive -> Decide ONE action -> Safety port -> Execute -> Perceive again
 ```
-
-| Step | Team | Role |
-|---|---|---|
-| Gateway | 2 | Text request -> task (language detected); `stop` and Ctrl+C |
-| Director / planner | 2 | LLM turns the request into sub-goals with a "done when" condition |
-| Plan check | 2 | Optional LLM review: does the plan match the request? |
-| Delegate | 2 | Hands one sub-goal to a worker; never plans or judges |
-| Worker | 2 | Looks, decides one action, passes safety, acts, looks again |
-| Perception | 1 | Screen -> elements, text, boxes, click points |
-| Execution | 1 | Clicks and types at the resolved point (interim executor until Team 1's is default) |
-| Safety / Dispatcher | 3 | Risk, approval, audit (mock until delivered) |
-| Verify step | 2 | next sub-goal, re-plan (max 2), or ask the user |
-| Finalize | 2 | Honest report in the user's language |
-| Database | 3 | Checkpoints and audit log (local shim until delivered) |
 
 ## Perception: how NELLY understands the screen
 
@@ -98,41 +58,6 @@ screen.
 7. **Finalize** writes the report in your language: done, dry run, skipped, denied, failed or cancelled. It
    says "checked on the screen" only when a check on the screen confirmed every step.
 
-## Safety and control
-
-- **Dry run by default.** Nothing is clicked or typed unless `NELLY_LIVE_INPUT=1` is set.
-- **One door to the machine.** Every action goes through the safety port, which answers `approved`,
-  `needs_user_approval`, `rejected` or `blocked`.
-- **You approve risky actions.** Deleting, sending, paying, submitting, installing and destructive keys always
-  ask you. You can allow a whole task up front with `--allow-task` (or `allow:` in interactive mode), but that
-  never covers those actions.
-- **Stop at any moment.** Press Ctrl+C, type `stop`, or move the mouse into a screen corner.
-- **Fails closed.** An unknown safety answer or a crashing safety module blocks the action.
-- **What runs is what was approved.** Each approved action is hashed, and the hash is checked again just
-  before the action runs.
-- **Privacy.** Keys live only in `.env` or environment variables and are never printed. Screenshots are not
-  sent to any model unless that is switched on. Saved state is redacted.
-
-## Component status
-
-| Component | Team | Status |
-|---|---|---|
-| Gateway (text input, session, stop) | 2 | Built · voice input planned |
-| Director / planner | 2 | Built |
-| Plan check (LLM) | 2 | Built, optional |
-| Rule-based plan validation, plan approval in strict mode | 2 | Planned |
-| Delegator | 2 | Built |
-| Worker loop (perceive → decide → safety → execute) | 2 | Built |
-| Action decider (LLM, on-screen ids only) | 2 | Built |
-| Safety port | 2 | Built |
-| Verify step | 2 | Partly: structural today; checking each "done when" condition from the last look is next |
-| Escalate, finalize, report | 2 | Partly |
-| Stop switch (Ctrl+C, `stop`, screen corner) | 2 | Built · hardware kill switch by Team 3 |
-| Browser worker | 2 | Planned |
-| Perception pipeline | 1 | Built (OCR + YOLO + fusion) · UIA layer planned · new UI detector in progress |
-| Execution adapter | 1 | Partly: an interim executor stands in, Team 1's executor plugs in through a bridge |
-| Safety policy / Dispatcher (`check()`) | 3 | Mock until delivered (`NELLY_SAFETY_MODULE`) |
-| Database (checkpoints, audit log) | 3 | Partly: a local SQLite shim stands in until delivered |
 
 ## Quick start
 
@@ -151,9 +76,8 @@ python run.py                                   # interactive: type tasks; "stop
 python run.py --trace "your task"               # also writes runs/run_<id>.json and an HTML viewer
 ```
 
-Real screen reading needs Team 1's vision package (`nelly_vision`, `contracts`) installed, with
-`NELLY_DETECTOR_WEIGHTS` pointing at the detector weights. Without vision, NELLY uses a labelled fake screen,
-and only in dry run. When you are ready for real input, set `NELLY_LIVE_INPUT=1`, start with harmless tasks,
+Real screen reading needs vision package (`nelly_vision`, `contracts`) installed, with
+`NELLY_DETECTOR_WEIGHTS` pointing at the detector weights. Without vision. When you are ready for real input, set `NELLY_LIVE_INPUT=1`, start with harmless tasks,
 and stay at the machine.
 
 ## Configuration
@@ -197,43 +121,3 @@ python tests/run_without_team1.py    # the same checks on a machine without Team
 Every test fakes the model and drives the real nodes and routing. A test that cannot run on a machine
 (for example, when the vision package is missing) reports `SKIP` and does not count as a failure.
 
-## Repository layout
-
-| Path | Contents |
-|---|---|
-| `run.py` | Command-line entry point |
-| `gateway/` | Text input, conversation session, final report, run traces |
-| `reasoning.py`, `planner.py` | The planner: prompt, validation, one self-correction |
-| `graph/` | LangGraph wiring, state, nodes (director, plan check, delegate, verify, escalate), the worker loop, the action decider and the safety port |
-| `vision/` | The only door to Team 1's perception: adapter, relevance ranking, quality gate, target checks, warm-up |
-| `execution/` | Interim desktop executor (dry run by default) and the bridge to Team 1's executor |
-| `persistence/` | Checkpoints and audit log with secrets redacted; local SQLite shim until Team 3's store arrives |
-| `verifier.py` | Per-step verification |
-| `schemas/`, `specs/` | Shared contracts with Team 1 and Team 3 |
-| `tools/`, `tests/` | Diagnostics and offline tests |
-| `docs/` | Environment variable reference |
-
-## Teams
-
-| Team | Owns |
-|---|---|
-| Team 1 | Perception (capture, OCR, UI detection, fusion, grounding) and execution |
-| Team 2 | Orchestrator and brain: planning, delegation, worker loop, safety port, verification, reporting (this repository) |
-| Team 3 | Safety policy and Dispatcher, database (checkpoints, audit log) |
-
-## Roadmap
-
-- **Speed:** Windows UI Automation first with vision as fallback; OCR on GPU or a lighter OCR; skip a look
-  when the screen has not changed.
-- **Detection:** finish integrating the new UI detector and compare it with the old one on the same screens.
-- **Verification:** confirm each sub-goal's "done when" condition from the last look, with evidence.
-- **Models:** a fast model for each action and a stronger one for planning, chosen with `tools/llm_bench.py`.
-- **Integration:** Team 3's real safety module and database; Team 1's executor as the default.
-- **Reach:** voice input, a browser worker, and more applications.
-
-## Contributing
-
-- Work on a branch and open a pull request. Nothing is pushed straight to `main`.
-- Never commit `.env`, keys, screenshots, OCR text, traces (`runs/`), logs or `agent.db`.
-- Keep honesty labels. A dry run is never a success.
-- Use team names, not personal names, in code, commits, docs and diagrams.
