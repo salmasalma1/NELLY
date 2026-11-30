@@ -10,18 +10,10 @@ from __future__ import annotations
 # PROTECTED PROCESSES: the executor refuses to click, type or press keys while one of these is in front.
 # Edit this set to add or remove programs (process names, lower case).
 PROTECTED_PROCESSES = frozenset({
-    "windowsterminal.exe",
-    "powershell.exe",
-    "pwsh.exe",
-    "cmd.exe",
-    "conhost.exe",
-    "code.exe",
-    "claude.exe",
-    "keepass.exe",
-    "keepassxc.exe",
-    "1password.exe",
-    "bitwarden.exe",
-    "lastpass.exe",
+    "windowsterminal.exe", "wt.exe", "powershell.exe", "powershell_ise.exe", "pwsh.exe",
+    "cmd.exe", "conhost.exe", "code.exe", "claude.exe", "keepass.exe", "keepassxc.exe",
+    "1password.exe", "bitwarden.exe", "lastpass.exe", "python.exe", "pythonw.exe",
+    "bash.exe", "wsl.exe",
 })
 # ---------------------------------------------------------------------------------------------------------------
 
@@ -44,12 +36,10 @@ PROCESSES = {
 
 # Names the planner or the schema may use -> key above.
 _ALIASES = {
-    "notepad": "notepad",
-    "explorer": "explorer",
-    "file explorer": "explorer",
-    "windows explorer": "explorer",
-    "calculator": "calculator",
-    "calc": "calculator",
+    "notepad": "notepad", "notepad.exe": "notepad", "windows notepad": "notepad",
+    "explorer": "explorer", "explorer.exe": "explorer", "file explorer": "explorer",
+    "windows explorer": "explorer", "calculator": "calculator", "calc": "calculator",
+    "calc.exe": "calculator",
 }
 
 

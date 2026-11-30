@@ -21,6 +21,11 @@ from graph import control
 
 STRATEGY = "interim_pyautogui"
 SUPPORTED = ("click", "double_click", "type", "press", "scroll", "open_app")
+
+
+def supported_actions() -> tuple[str, ...]:
+    """Actions genuinely implemented by this adapter; consumed by Worker validation and prompts."""
+    return SUPPORTED
 # The model NEVER supplies a command, only an app NAME. Only these names can be started.
 OPENABLE = {"notepad": "notepad.exe", "file explorer": "explorer.exe", "explorer": "explorer.exe",
             "calculator": "calc.exe"}

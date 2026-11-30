@@ -14,6 +14,15 @@ def delegate_node(state: AgentState) -> dict:
         return {"status": "nodes_exhausted"}
 
     node = nodes[idx]
+    if ns.status_of(node) == ns.SUPERSEDED:
+        # A re-plan can replace this node while it waits at the dispatch boundary. Fail closed: no worker runs, and
+        # Verify routes the needs_review result to escalation. (From Team 1's bundle.)
+        result = {"app": node.get("app"), "node": node.get("node"), "node_id": node.get("id"),
+                  "round": state.get("plan_round", 1), "status": "needs_review",
+                  "error": "stale plan node was superseded before dispatch", "steps_done": [], "actions": []}
+        return {"last_sub_result": result,
+                "sub_results": (state.get("sub_results") or []) + [result],
+                "status": "executed", "current_node_idx": idx + 1}
     t0 = time.time()
     if control.cancelled():
         result = {"app": node.get("app"), "node": node.get("node"), "status": "cancelled",
