@@ -59,6 +59,13 @@ Principles:
   about window, name or content. Never "done", "completed" or "success".
 - "steps" are 1 to 4 plain-language intentions: what to achieve, not how. No coordinates, no
   element ids, no required wording. The worker decides the exact action from the live screen.
+- Prefer the keyboard where it is reliable: every look at the screen is slow. When a path, a file name or a web
+  address is known, reaching it by typing beats clicking through folders or menus one by one. Steps may name a
+  well-known shortcut as a hint, for example "go to D:\\nelly by typing it in the address bar (Ctrl+L)",
+  "open Save As (Ctrl+Shift+S) and type the full path D:\\nelly\\notes.txt as the file name", "open a new empty
+  tab (Ctrl+N) before typing". Hints only: the worker decides from the live screen.
+- Never plan the lock screen, the Run dialog, the command line, Task Manager or system settings unless the user
+  asked for exactly that.
 - worker = "browser" when the work happens inside a web page or web app, otherwise "native".
 - If the request is ambiguous, impossible, or lacks something only the user knows (a recipient,
   a file name, a choice), do not guess. Return {"clarify": "<one short question>"} instead.

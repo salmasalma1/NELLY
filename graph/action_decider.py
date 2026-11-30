@@ -139,6 +139,10 @@ def _from_model(out, ctx: dict, target: str = None) -> dict:
         if not (isinstance(keys, list) and keys):
             return {"status": "unresolved", "why": "press without keys"}
         params["keys"] = [str(k).lower() for k in keys]
+        from knowledge.shortcuts import is_banned                 # noqa: PLC0415
+        if is_banned(params["keys"]):
+            return {"status": "unresolved", "why": f"press {'+'.join(params['keys'])} is never allowed "
+                                                   f"(locks the PC, runs commands or closes windows unsafely)"}
     elif action == "open_app":
         if not (isinstance(out.get("app"), str) and out["app"].strip()):
             return {"status": "unresolved", "why": "open_app without app"}
@@ -159,7 +163,9 @@ Allowed actions: click, double_click, type, press, scroll, save_file, create_fol
 - click / type need "element_id" copied EXACTLY from the list. type also needs "text".
 - double_click opens the item under an element (a file, a folder, an icon): it needs "element_id". Use it
   to open a file or folder shown in a list; a single click only selects it.
-- press needs "keys": a list like ["ctrl","s"].
+- press needs "keys": a list like ["ctrl","s"]. Each look at the screen is slow, so prefer a shortcut from the
+  "Keyboard shortcuts" list when it reaches the goal in fewer steps (for example ctrl+l in File Explorer, then
+  type the full folder path into the address bar and press enter). Never press a combination marked "Never press".
 - scroll moves the content under an element: it needs "element_id" (an element inside the area to scroll, for
   example the file list or the text area), "direction" (up, down, left or right) and optionally "amount" (wheel
   notches, 1 to 15, default 5). Use it when the target is not in the list: the list shows only the most
@@ -180,8 +186,10 @@ Answer ONLY JSON:
 def decide_next(app: str, node: str, flag: str, hints: list, history: list, ctx: dict) -> dict:
     """One iteration of the worker loop. Same output shape as decide_action; action may be 'finish'."""
     ctx = rerank(ctx, f"{node} {flag} {' '.join(str(h) for h in hints or [])}")   # most relevant elements first
+    from knowledge.shortcuts import shortcuts_for                 # noqa: PLC0415
     user = (f"App: {app}\nSub-goal: {node}\nDone when: {flag}\n"
-            f"Hints: {hints}\nAlready done: {history or 'nothing yet'}\n\nScreen now:\n{to_prompt(ctx)}")
+            f"Hints: {hints}\nAlready done: {history or 'nothing yet'}\n\n"
+            f"Keyboard shortcuts:\n{shortcuts_for(app)}\n\nScreen now:\n{to_prompt(ctx)}")
     try:
         out = llm.chat_json(SYSTEM_LOOP, user)
     except Exception as e:                                    # noqa: BLE001
