@@ -8,7 +8,10 @@ Rules this file keeps (the worker and Safety rely on them):
   * it never judges success: verification_status is always "not_verified" (Verify decides, from a new screenshot)
   * it NEVER computes pixels from a box. The click point comes from Team 1's coordinate manager through
     vision.vision_adapter.resolve_point(); if that is not wired or refuses (stale, window moved...), nothing is clicked
-  * only click / type / press / open_app are implemented. open_app starts ONLY the programs in OPENABLE, by name. Anything else is reported as "failed: not supported", never faked
+  * only click / double_click / type / press / scroll / open_app / focus_window are implemented. open_app starts ONLY
+    the programs in OPENABLE, by name. focus_window brings an EXISTING window of the step's app to the front (found
+    by process name, never by a title the model wrote); it never starts anything. Anything else is reported as
+    "failed: not supported", never faked
   * stop switch is checked first; the pyautogui corner failsafe is ON (mouse to a screen corner = stop everything)
   * DRY RUN IS THE DEFAULT: nothing moves unless NELLY_LIVE_INPUT=1 is set (and pyautogui exists); the result says dry_run
   * typed text is never written to the result
@@ -20,7 +23,7 @@ import time
 from graph import control
 
 STRATEGY = "interim_pyautogui"
-SUPPORTED = ("click", "double_click", "type", "press", "scroll", "open_app")
+SUPPORTED = ("click", "double_click", "type", "press", "scroll", "open_app", "focus_window")
 
 
 def supported_actions() -> tuple[str, ...]:
@@ -119,6 +122,63 @@ def _open_app(req, params, pg, dry, t0):
     return _result(req, "success", t0, None, opened=exe, _shot=_shot(pg, req))
 
 
+def _app_windows(app: str) -> list:
+    """Visible top-level windows whose process belongs to `app` (vision.target_guard.app_processes). [] off Windows."""
+    from vision.target_guard import app_processes, _norm_proc     # noqa: PLC0415
+    procs = app_processes(app)
+    if not procs:
+        return []
+    try:
+        import psutil                                       # noqa: PLC0415
+        import win32gui                                     # noqa: PLC0415
+        import win32process                                 # noqa: PLC0415
+    except Exception:                                       # noqa: BLE001
+        return []
+    found = []
+
+    def visit(hwnd, _):
+        try:
+            if win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd):
+                pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+                if _norm_proc(psutil.Process(pid).name()) in procs:
+                    found.append(hwnd)
+        except Exception:                                   # noqa: BLE001
+            pass
+        return True
+    win32gui.EnumWindows(visit, None)
+    return found
+
+
+def _focus_window(req, pg, dry, t0):
+    app = str(req.get("application") or "").strip()
+    if not app:
+        return _result(req, "failed", t0, "focus_window needs the step's application", reject_code="bad_request")
+    if dry:
+        return _result(req, "success", t0, None, dry_run=True, would_focus=app,
+                       dry_run_reason="set NELLY_LIVE_INPUT=1 to act for real" if _dry_requested() else "pyautogui missing")
+    windows = _app_windows(app)
+    if not windows:
+        return _result(req, "failed", t0, f"no open window of {app!r} to bring forward", reject_code="window_not_found")
+    hwnd = windows[0]
+    try:
+        import win32con                                     # noqa: PLC0415
+        import win32gui                                     # noqa: PLC0415
+        if win32gui.IsIconic(hwnd):
+            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+        try:
+            win32gui.SetForegroundWindow(hwnd)
+        except Exception:                                   # noqa: BLE001
+            # Windows refuses SetForegroundWindow to a process that did not get the last input; one Alt tap
+            # (pressed and released, no other key) lifts that lock, then try once more.
+            pg.press("alt")
+            win32gui.SetForegroundWindow(hwnd)
+        time.sleep(SETTLE_S)
+    except Exception as e:                                  # noqa: BLE001
+        return _result(req, "failed", t0, f"could not bring {app!r} forward: {type(e).__name__}",
+                       reject_code="executor_error")
+    return _result(req, "success", t0, None, focused=app, _shot=_shot(pg, req))
+
+
 def execute(req: dict) -> dict:
     t0 = time.time()
     action = (req.get("action_type") or "").lower()
@@ -135,6 +195,8 @@ def execute(req: dict) -> dict:
 
     if action == "open_app":
         return _open_app(req, params, pg, dry, t0)
+    if action == "focus_window":
+        return _focus_window(req, pg, dry, t0)
 
     point, rejected = (None, None)
     if action in ("click", "double_click", "type", "scroll"):
