@@ -21,6 +21,7 @@ Rules:
 import atexit
 import math
 import os
+import queue
 import threading
 
 _perceiver = [None]
@@ -163,6 +164,51 @@ _gen = [0]                       # call counter: a call that timed out must not 
 _busy = threading.Lock()         # one perception at a time (the Perceiver holds models and frame caches)
 
 
+# --- one long-lived vision thread -------------------------------------------------------------------------
+# Every look (and the warm-up) runs on ONE daemon thread that lives as long as the process. Team 1's UI Automation
+# layer uses COM, which is per thread: a new short-lived thread per look crashed the process (COM 0x80010108,
+# access violation). On this thread COM / UI Automation is initialised once, at start, when uiautomation exists.
+_jobs = queue.Queue()
+_vision_thread = [None]
+_thread_lock = threading.Lock()
+
+
+def _vision_thread_main():
+    com = None
+    try:
+        import uiautomation as _auto                                    # noqa: PLC0415  (Team 1's UIA package)
+        com = _auto.UIAutomationInitializerInThread()
+        com.__enter__()
+    except Exception:                                                   # noqa: BLE001  (not Windows / not installed)
+        com = None
+    while True:
+        fn, box, done = _jobs.get()
+        try:
+            box["data"] = fn()
+        except BaseException as e:                                      # noqa: BLE001  (handed to the caller)
+            box["error"] = e
+        finally:
+            done.set()
+
+
+def _ensure_vision_thread():
+    with _thread_lock:
+        t = _vision_thread[0]
+        if t is None or not t.is_alive():
+            t = threading.Thread(target=_vision_thread_main, name="nelly-vision", daemon=True)
+            t.start()
+            _vision_thread[0] = t
+        return t
+
+
+def _submit(fn):
+    """Queue fn on the vision thread -> (box, done event). The caller decides how long to wait."""
+    _ensure_vision_thread()
+    box, done = {}, threading.Event()
+    _jobs.put((fn, box, done))
+    return box, done
+
+
 _warm = {"started": False, "done": False}
 
 
@@ -198,7 +244,7 @@ def warmup_async() -> bool:
     if not available():
         return False
     _warm["started"] = True
-    threading.Thread(target=warmup, name="nelly-vision-warmup", daemon=True).start()
+    _submit(warmup)                                      # same thread as the looks (COM / UI Automation)
     return True
 
 
@@ -220,29 +266,20 @@ def observe(screenshot=None, target=None, allow_vlm: bool = False) -> dict:
     `screenshot` is a path / PIL image; None captures the real screen (monitor of the foreground window)."""
     _gen[0] += 1
     gen, limit = _gen[0], vision_timeout()
-    box = {}
 
     def run():
         if not _busy.acquire(timeout=limit if limit else -1):
-            box["error"] = TimeoutError(f"a previous vision call is still running after {limit:.0f} s "
-                                        "(NELLY_VISION_TIMEOUT)")
-            return
+            raise TimeoutError(f"a previous vision call is still running after {limit:.0f} s "
+                               "(NELLY_VISION_TIMEOUT)")
         try:
-            box["data"] = _observe_once(screenshot=screenshot, target=target, allow_vlm=allow_vlm, gen=gen)
-        except BaseException as e:                                     # noqa: BLE001  (re-raised below)
-            box["error"] = e
+            return _observe_once(screenshot=screenshot, target=target, allow_vlm=allow_vlm, gen=gen)
         finally:
             _busy.release()
 
-    if limit is None:
-        run()
-    else:
-        worker = threading.Thread(target=run, name="nelly-vision", daemon=True)
-        worker.start()
-        worker.join(limit)
-        if worker.is_alive():
-            _gen[0] += 1                                 # abandon this call: its late result is never stored
-            raise TimeoutError(f"vision took longer than {limit:.0f} s (NELLY_VISION_TIMEOUT)")
+    box, done = _submit(run)                             # always on the long-lived vision thread
+    if not done.wait(limit):                             # limit None = wait as long as it takes
+        _gen[0] += 1                                     # abandon this call: its late result is never stored
+        raise TimeoutError(f"vision took longer than {limit:.0f} s (NELLY_VISION_TIMEOUT)")
     if "error" in box:
         raise box["error"]
     return box["data"]
