@@ -3,19 +3,30 @@ The ONE place that touches Team 1's vision package. Everything else in the repo 
 
 Contract:
     available() -> bool
-    observe(screenshot=None, target=None, allow_vlm=False) -> dict   # a ScreenObservation (v0.3)
+    observe(screenshot=None, target=None, allow_vlm=False) -> dict   # a ScreenObservation (v0.3 / v0.4)
         raises on any failure; the caller turns that into needs_review (never a silent fake screen).
+    ocr_worker_status() -> dict    # safe diagnostics: backend, started, running, pid (no text, no paths)
+    shutdown()                     # closes Team 1's backends (the OCR worker process); also runs at exit
 
 Rules:
   * the vision package is INSTALLED (pip install), never imported from a folder path
   * allow_vlm defaults to False: screenshots must not leave the machine unless we say so
+  * OCR backend (NELLY_OCR_BACKEND): "inline" (default here: PaddleOCR inside this process, as before) or "process"
+    (Team 1's isolated OCR worker, started on the first read and kept alive; needs Team 1's nelly_vision with
+    ocr_process, and by Team 1's default a CUDA Paddle: NELLY_OCR_DEVICE, NELLY_OCR_PYTHON, NELLY_OCR_MODEL_CACHE,
+    NELLY_OCR_STARTUP_TIMEOUT / REQUEST_TIMEOUT / SHUTDOWN_TIMEOUT). Team 1's own default is "process"; ours stays
+    "inline" so a machine without the CUDA worker keeps working.
   * fields are returned exactly as Team 1 names them; nothing is renamed or converted here
 """
+import atexit
+import math
 import os
 import threading
 
 _perceiver = [None]
 _last = [None]                  # the last observation object (the coordinate manager needs it, not a dict)
+_shutdown_registered = [False]
+OCR_BACKENDS = {"inline": "inline", "paddle": "inline", "process": "process", "subprocess": "process"}
 
 
 class TargetRejected(Exception):
@@ -41,9 +52,105 @@ def available() -> bool:
         return False
 
 
+def ocr_backend() -> str:
+    """"inline" or "process" from NELLY_OCR_BACKEND (default "inline"). Anything else is a configuration error."""
+    raw = os.getenv("NELLY_OCR_BACKEND", "inline").strip().lower() or "inline"
+    if raw not in OCR_BACKENDS:
+        raise ValueError(f"NELLY_OCR_BACKEND must be 'inline' or 'process', not {raw!r}")
+    return OCR_BACKENDS[raw]
+
+
+def _timeout_env(name: str, default: float) -> float:
+    """A positive, finite number of seconds from the environment; anything else -> the default."""
+    try:
+        value = float(os.getenv(name, str(default)))
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return value if 0 < value and math.isfinite(value) else default
+
+
+def _ensure_memory_for_ocr_start() -> None:
+    from vision.env_check import ensure_memory_for_ocr                    # noqa: PLC0415
+    ensure_memory_for_ocr()            # F6: below the safe level OCR is never started (it crashed the process)
+
+
+class _LazySubprocessOcrEngine:
+    """Team 1's isolated OCR worker, owned here (from Team 1's bundle). The worker process starts on the first
+    read, not at import, stays alive across screenshots, and is closed at exit. The memory floor is checked
+    before the worker starts or restarts (that is when the models load). A failed worker is restarted once on
+    the NEXT observation; the request that failed is not retried."""
+
+    def __init__(self, config):
+        self.languages = tuple(getattr(config, "ocr_langs", ("en",)))
+        self._lock = threading.RLock()
+        self._engine = None
+
+    def read(self, image):
+        with self._lock:
+            if self._engine is None:
+                _ensure_memory_for_ocr_start()
+                from nelly_vision.ocr_process import SubprocessOcrEngine  # noqa: PLC0415  (Team 1)
+                self._engine = SubprocessOcrEngine(
+                    python_executable=os.getenv("NELLY_OCR_PYTHON") or None,
+                    device=os.getenv("NELLY_OCR_DEVICE", "cuda"),
+                    languages=self.languages,
+                    model_cache=os.getenv("NELLY_OCR_MODEL_CACHE") or None,
+                    startup_timeout_s=_timeout_env("NELLY_OCR_STARTUP_TIMEOUT", 120.0),
+                    request_timeout_s=_timeout_env("NELLY_OCR_REQUEST_TIMEOUT", 60.0),
+                    shutdown_timeout_s=_timeout_env("NELLY_OCR_SHUTDOWN_TIMEOUT", 5.0),
+                )
+            elif not self._engine.is_running:
+                _ensure_memory_for_ocr_start()
+                self._engine.restart()
+            return self._engine.read(image)
+
+    def close(self):
+        with self._lock:
+            engine, self._engine = self._engine, None
+            if engine is not None:
+                engine.close()
+
+
+def ocr_worker_status() -> dict:
+    """Safe diagnostics for the OCR backend: no OCR text, no model paths, no screenshots."""
+    perceiver = _perceiver[0]
+    if perceiver is None:
+        try:
+            backend = ocr_backend()
+        except ValueError:
+            backend = "invalid"
+        return {"backend": backend, "started": False, "running": False, "pid": None}
+    backend = getattr(perceiver, "_ocr", None)
+    if isinstance(backend, _LazySubprocessOcrEngine):
+        engine = backend._engine
+        if engine is None:
+            return {"backend": "process", "started": False, "running": False, "pid": None}
+        info = getattr(engine, "worker_info", None) or {}
+        return {"backend": "process", "started": True, "running": bool(engine.is_running), "pid": info.get("pid"),
+                "device": info.get("device")}
+    return {"backend": "inline", "started": True, "running": None, "pid": None}
+
+
+def shutdown():
+    """Close Team 1's backends (the OCR worker process). Safe when vision was never used."""
+    perceiver, _perceiver[0], _last[0] = _perceiver[0], None, None
+    close = getattr(perceiver, "close", None)
+    if callable(close):
+        close()
+
+
 def _get():
     if _perceiver[0] is None:
-        _perceiver[0] = _import_perceiver()()
+        Perceiver = _import_perceiver()
+        if ocr_backend() == "process":
+            from nelly_vision.config import VisionConfig                  # noqa: PLC0415  (Team 1)
+            config = VisionConfig()
+            _perceiver[0] = Perceiver(config=config, ocr=_LazySubprocessOcrEngine(config))
+        else:
+            _perceiver[0] = Perceiver()                                    # inline PaddleOCR, as before
+        if not _shutdown_registered[0]:
+            atexit.register(shutdown)
+            _shutdown_registered[0] = True
     return _perceiver[0]
 
 
@@ -64,8 +171,8 @@ def warmup() -> bool:
     if not _busy.acquire(blocking=False):                 # a real look is already running: nothing to warm
         return False
     try:
-        from vision.env_check import ensure_memory_for_ocr                # noqa: PLC0415
-        ensure_memory_for_ocr()                                           # below the safe level: never start OCR
+        if ocr_backend() == "inline":
+            _ensure_memory_for_ocr_start()                                # below the safe level: never start OCR
         from PIL import Image                                             # noqa: PLC0415
         from nelly_vision import capture as _cap                          # noqa: PLC0415
         p = _get()
@@ -148,8 +255,8 @@ def _accepts_source(perceiver) -> bool:
 
 
 def _observe_once(screenshot=None, target=None, allow_vlm: bool = False, gen=None) -> dict:
-    from vision.env_check import ensure_memory_for_ocr                   # noqa: PLC0415
-    ensure_memory_for_ocr()                 # F6: below the safe level OCR is never started (it crashed the process)
+    if ocr_backend() == "inline":           # inline Paddle shares this process: check before every look
+        _ensure_memory_for_ocr_start()      # (the worker backend checks before it starts or restarts)
     from nelly_vision import capture as _cap                              # noqa: PLC0415
     capture_screen, new_screenshot_id = _cap.capture_screen, _cap.new_screenshot_id
     p = _get()

@@ -48,13 +48,35 @@ def is_usable(el: dict) -> bool:
       clickable False     -> no
       clickable None      -> only for interactive types (we try, then Verify looks at the screen)
     """
+    if el.get("uia_enabled") is False:                 # Windows says the control is disabled (schema 0.4)
+        return False
     c = el.get("clickable")
     if c is True:
         return True
     if c is False:
         return False
-    # None or "unknown": no evidence either way
-    return (el.get("type") or "") in INTERACTIVE_TYPES
+    # None or "unknown": no evidence either way; the kind (Team 1's type, or Windows' control type) decides
+    return element_kind(el) in INTERACTIVE_TYPES
+
+
+# Windows UI Automation control types (schema 0.4 `control_type`) -> our element types. Windows names the kind
+# of every control, so a box from a single-class detector still gets a kind when UIA matched it.
+UIA_KINDS = {"button": "button", "splitbutton": "button", "edit": "input", "combobox": "input",
+             "document": "input", "hyperlink": "link", "checkbox": "checkbox", "radiobutton": "checkbox",
+             "menuitem": "menu_item", "tabitem": "tab", "listitem": "list_item", "treeitem": "list_item",
+             "text": "text", "image": "image"}
+
+
+def element_kind(el: dict) -> str:
+    """The element's kind: Team 1's `type` when it is specific, otherwise Windows' UIA control type, otherwise
+    Team 1's type as it is ("icon", "other", ...)."""
+    t = str(el.get("type") or "")
+    if t in INTERACTIVE_TYPES or t == "text":
+        return t
+    ct = str(el.get("control_type") or "").lower().replace(" ", "").replace("_", "")
+    if ct.endswith("control"):
+        ct = ct[:-7]
+    return UIA_KINDS.get(ct, t)
 
 
 # --- target matching (shared by normalize, grounding and the decider) ------------------
@@ -65,19 +87,35 @@ ACTION_WORDS = {"type", "write", "enter", "paste", "click", "press", "open", "se
                 "search", "send", "tap", "choose"}
 
 
-def tokens(s: Optional[str]) -> set:
+_AR_STOP = {"من", "في", "على", "الى", "إلى", "عن", "مع", "ثم", "هذا", "هذه", "ال", "لو", "بعد", "قبل"}
+_AR_ACTION = {"اضغط", "انقر", "اكتب", "افتح", "اختر", "احفظ", "الصق", "ادخل"}
+
+
+def _norm_text(s) -> str:
+    """Unicode-aware lower case; Arabic diacritics and tatweel removed, alef/yaa variants unified (from Team 1)."""
     import re
-    if not s:
-        return set()
-    return {t for t in re.split(r"[^a-z0-9]+", str(s).lower()) if len(t) > 1 and t not in STOP}
+    import unicodedata
+    value = unicodedata.normalize("NFKC", str(s or "")).casefold()
+    value = re.sub(r"[\u064B-\u0670\u065F\u0640]", "", value)
+    return value.translate(str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ى": "ي"}))
+
+
+def _words(s) -> list:
+    import re
+    stop = STOP | {_norm_text(w) for w in _AR_STOP}
+    return [t for t in re.findall(r"[^\W_]+", _norm_text(s)) if len(t) > 1 and t not in stop]
+
+
+def tokens(s: Optional[str]) -> set:
+    """Words of a text, English or Arabic."""
+    return set(_words(s)) if s else set()
 
 
 def target_words(target: Optional[str]) -> set:
     """The words that name the element: the step's tokens without its leading action word
-    ('click Save' -> {'save'}, 'save the file' -> {'file'})."""
-    import re
-    words = [t for t in re.split(r"[^a-z0-9]+", str(target or "").lower()) if len(t) > 1 and t not in STOP]
-    if words and words[0] in ACTION_WORDS:
+    ('click Save' -> {'save'}, 'save the file' -> {'file'}, 'اضغط حفظ' -> {'حفظ'})."""
+    words = _words(target)
+    if words and words[0] in ACTION_WORDS | {_norm_text(w) for w in _AR_ACTION}:
         words = words[1:]
     return set(words)
 
@@ -101,19 +139,31 @@ def usable_for(el: dict, target: Optional[str] = None, any_text: bool = False) -
 
 # --- quality gate -----------------------------------------------------------
 
+def _conf(value) -> float:
+    """A confidence as a number in 0..1; missing, malformed or NaN -> 0 (never crashes perception)."""
+    import math
+    try:
+        v = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    return max(0.0, min(1.0, v)) if math.isfinite(v) else 0.0
+
+
 def assess_quality(obs: dict, elements: list) -> dict:
     """
     Deterministic (not model-based) readability check on one ScreenObservation.
     Fixed thresholds: auditable and repeatable. A VLM never decides "is this clear" for us.
     """
     reasons, score = [], 1.0
-    perception = obs.get("perception") or {}
+    obs = obs if isinstance(obs, dict) else {}
+    perception = obs.get("perception") if isinstance(obs.get("perception"), dict) else {}
+    elements = [e for e in elements if isinstance(e, dict)] if isinstance(elements, list) else []
 
     if not elements:
         reasons.append("no_elements")
         score = 0.0
     else:
-        confs = [float(e.get("confidence") or 0.0) for e in elements]
+        confs = [_conf(e.get("confidence")) for e in elements]
         avg = sum(confs) / len(confs)
         low = sum(1 for c in confs if c < 0.5) / len(confs)
         if avg < 0.45:
@@ -127,7 +177,7 @@ def assess_quality(obs: dict, elements: list) -> dict:
             score -= 0.3
 
     overall = obs.get("confidence")
-    if isinstance(overall, (int, float)) and overall < 0.4:
+    if isinstance(overall, (int, float)) and not isinstance(overall, bool) and _conf(overall) < 0.4:
         reasons.append(f"low_overall_confidence:{overall:.2f}")
         score -= 0.3
 
@@ -136,14 +186,15 @@ def assess_quality(obs: dict, elements: list) -> dict:
         reasons.append(f"weak_detector:{detector}")           # the trained model did NOT run
         score = min(score - 0.4, 0.5)                          # never "clear" on its own
 
-    if not obs.get("window"):
+    if not isinstance(obs.get("window"), dict) or not obs.get("window"):
         reasons.append("no_active_window")                    # vision silently captured the whole screen
         score -= 0.2
 
     if perception.get("vlm_error"):
         reasons.append("vlm_error")
 
-    for w in obs.get("warnings") or []:
+    warnings = obs.get("warnings") if isinstance(obs.get("warnings"), (list, tuple)) else []
+    for w in warnings:
         if any(h in str(w).lower() for h in BLUR_HINTS):
             reasons.append(f"vision_warning:{w}")
             score -= 0.3
@@ -165,16 +216,22 @@ def normalize(obs: Optional[dict], source: str = "nelly_vision", target: Optiona
     if not isinstance(obs, dict):
         return failed_context("no_vision_payload", source)
 
-    elements = [e for e in (obs.get("elements") or []) if isinstance(e, dict)]
+    raw = obs.get("elements") if isinstance(obs.get("elements"), list) else []
+    elements = [e for e in raw if isinstance(e, dict)]
     # target matches first, then usable, then the most confident; ties keep Team 1's reading order
     ranked = sorted(enumerate(elements), key=lambda p: (not matches_target(p[1], target),
                                                        not usable_for(p[1], target),
-                                                       -(p[1].get("confidence") or 0.0), p[0]))
+                                                       -_conf(p[1].get("confidence")), p[0]))
     top = [e for _, e in ranked[:TOP_N]]
 
     quality = assess_quality(obs, top)
-    window = obs.get("window") or {}
-    perception = obs.get("perception") or {}
+    window = obs.get("window") if isinstance(obs.get("window"), dict) else {}
+    perception = obs.get("perception") if isinstance(obs.get("perception"), dict) else {}
+    layer_errors = perception.get("layer_errors") if isinstance(perception.get("layer_errors"), dict) else {}
+    # a layer that failed (UIA, OCR, ...) is reported, not hidden; the quality gate still decides on the rest
+    partial = ("partial_perception_failure: " + "; ".join(f"{k}={str(v)[:180]}"
+                                                         for k, v in sorted(layer_errors.items())[:4])
+               if layer_errors else None)
     return {
         "screenshot_id": obs.get("screenshot_id"),
         "schema_version": obs.get("schema_version"),
@@ -187,13 +244,19 @@ def normalize(obs: Optional[dict], source: str = "nelly_vision", target: Optiona
         "confidence": obs.get("confidence"),
         "detector": perception.get("detector"),
         "vlm_used": obs.get("vlm_used"),
-        "warnings": list(obs.get("warnings") or []),
-        "error": None,
+        "warnings": list(obs.get("warnings") if isinstance(obs.get("warnings"), (list, tuple)) else []),
+        "error": partial,
+        "perception_layers": {                # schema 0.4: which layers ran (UIA, Win32, detector, OCR)
+            "attempted": list(perception.get("layers_attempted") or []),
+            "succeeded": list(perception.get("layers_succeeded") or []),
+            "uia_status": perception.get("uia_status"), "uia_count": perception.get("uia_element_count"),
+            "win32_status": perception.get("win32_state_status"), "errors": dict(layer_errors),
+        } if perception.get("layers_attempted") or layer_errors else None,
         "quality": quality,
         "needs_review": not quality["clear"],
         "vision_source": source,
-        "window": obs.get("window"),        # process + bounds: the target guard checks clicks against them
-        "screen": obs.get("screen"),        # screenshot frame on the desktop (bbox_norm -> pixels)
+        "window": window or None,           # process + bounds: the target guard checks clicks against them
+        "screen": obs.get("screen") if isinstance(obs.get("screen"), dict) else None,   # screenshot frame on the desktop (bbox_norm -> pixels)
     }
 
 
@@ -240,11 +303,11 @@ def rerank(ctx: dict, goal_text: str, limit: Optional[int] = None) -> dict:
     Works on all_elements, so something that was cut earlier can come back. Returns a new context."""
     if not isinstance(ctx, dict):
         return ctx
-    els = ctx.get("all_elements") or ctx.get("elements") or []
+    els = [e for e in (ctx.get("all_elements") or ctx.get("elements") or []) if isinstance(e, dict)]
     words = target_words(goal_text) | {t for t in tokens(goal_text)}
     ranked = sorted(enumerate(els), key=lambda p: (-len(words & tokens(p[1].get("text"))),
                                                    not usable_for(p[1], goal_text),
-                                                   -(p[1].get("confidence") or 0.0), p[0]))
+                                                   -_conf(p[1].get("confidence")), p[0]))
     top = [e for _, e in ranked[: (limit or TOP_N)]]
     return {**ctx, "elements": top, "truncated": len(els) > len(top)}
 
@@ -253,18 +316,35 @@ def to_prompt(ctx: Optional[dict], limit: int = TOP_N) -> str:
     """Compact screen text for the LLM: one line per element, ids exactly as Team 1 numbered them."""
     if not isinstance(ctx, dict):
         return "no screen"
+    q = ctx.get("quality") if isinstance(ctx.get("quality"), dict) else {}
     lines = [
         f"app={ctx.get('app')} window={ctx.get('window_title')} detector={ctx.get('detector')} "
-        f"quality={ctx.get('quality', {}).get('score')} needs_review={ctx.get('needs_review')}",
+        f"quality={q.get('score')} needs_review={ctx.get('needs_review')}",
     ]
+    layers = ctx.get("perception_layers") if isinstance(ctx.get("perception_layers"), dict) else None
+    if layers:
+        lines.append(f"layers: ran={layers.get('succeeded')} uia={layers.get('uia_status')}"
+                     + (f" errors={sorted(layers['errors'])}" if layers.get("errors") else ""))
     shown, total = min(limit, len(ctx.get("elements") or [])), ctx.get("total_elements")
     if total and total > shown:
         lines.append(f"(showing the {shown} most relevant of {total} elements; if the target is not listed, "
                      f"scroll or use a keyboard shortcut)")
-    for e in (ctx.get("elements") or [])[:limit]:
-        box = [round(v, 2) for v in (e.get("bbox_norm") or [])]
-        lines.append(f"{e.get('id')} {e.get('type')} {e.get('text')!r} {box} "
-                     f"conf={e.get('confidence')} clickable={e.get('clickable')}")
+    for e in [x for x in (ctx.get("elements") or []) if isinstance(x, dict)][:limit]:
+        try:
+            box = [round(float(v), 2) for v in (e.get("bbox_norm") or [])]
+        except (TypeError, ValueError, OverflowError):
+            box = []
+        kind = element_kind(e)
+        uia = []                                               # Windows' own facts, only when it gave them
+        if e.get("control_type"):
+            uia.append(f"control={e['control_type']}")
+        if e.get("uia_enabled") is False:
+            uia.append("disabled")
+        if e.get("uia_has_keyboard_focus"):
+            uia.append("focused")
+        lines.append(f"{e.get('id')} {kind} {e.get('text')!r} {box} "
+                     f"conf={e.get('confidence')} clickable={e.get('clickable')}"
+                     + (" " + " ".join(uia) if uia else ""))
     g = ctx.get("grounding") or {}
     if g.get("element_id"):                                   # F3: Team 1's own answer for the target
         lines.append(f"vision grounding for {g.get('target')!r}: {g['element_id']} ({g.get('status')}, "
