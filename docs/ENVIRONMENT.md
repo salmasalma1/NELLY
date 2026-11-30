@@ -24,7 +24,7 @@ Secrets (API keys) belong in `.env`, which is never committed. Never paste their
 | `NELLY_VISION_TIMEOUT` | Seconds one vision call may take before the step stops as needs_review. `0` = no limit. [180] |
 | `NELLY_CAPTURE` | `window` = vision reads only the foreground window (Team 1 capture_window), which makes OCR much faster; anything else = the whole screen. [screen] |
 | `NELLY_WARMUP` | `0` = do not load Team 1's vision models in the background when a task starts. By default they load from a blank picture while the planner thinks, so the first real look is not the slow one. It never reads the screen. [on] |
-| `NELLY_OCR_BACKEND` | `inline` = PaddleOCR inside the agent process; `process` = Team 1's isolated OCR worker (started on the first read, kept alive, closed at exit; needs Team 1's `nelly_vision.ocr_process`). Team 1's own default is `process`. [inline] |
+| `NELLY_OCR_BACKEND` | `inprocess` (or unset) = PaddleOCR inside the agent process; `process` = Team 1's isolated OCR worker (started on the first read, kept alive, closed at exit; needs Team 1's `nelly_vision.ocr_process`). Team 1's own default is `process`. Use Team 1's names: their Perceiver reads this variable too and refuses `inline`. [unset = in-process] |
 | `NELLY_OCR_DEVICE` | Device of the OCR worker (`process` backend only). Team 1's worker currently needs CUDA Paddle. [cuda] |
 | `NELLY_OCR_PYTHON` | Python interpreter that runs the OCR worker, e.g. Team 1's `.venv_ocr`. [the agent's own] |
 | `NELLY_OCR_MODEL_CACHE` | Folder with the locally staged OCR models for the worker (runs never download them). [Team 1 default] |
