@@ -154,9 +154,11 @@ class QwenProvider(StrategyProvider):
             note = "" if not problems else \
                 "\n\nYour previous answer was rejected:\n- " + "\n- ".join(problems) + "\nFix these and answer again."
             try:
+                from gateway.performance import component
                 extra = {"force_model": True} if os.getenv("NELLY_PLAN_MODEL") else {}
-                out = llm.chat_json(SYSTEM, user + note, model=os.getenv("NELLY_PLAN_MODEL") or self.model,
-                                    temperature=0.2, **extra)
+                with component("planner"):
+                    out = llm.chat_json(SYSTEM, user + note, model=os.getenv("NELLY_PLAN_MODEL") or self.model,
+                                        temperature=0.2, **extra)
             except llm.LLMUnavailable as e:
                 raise PlanError(f"planner has no model: {e}") from e
             except llm.LLMError as e:                         # 401 / 429 / timeout / unreachable: end clearly

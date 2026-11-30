@@ -9,12 +9,33 @@ stays "the worker's claim", and only Verify's `verified` is shown as verified.
 
 Privacy: a screen contains private text. By default the trace holds NO window title and NO element text
 (only types, boxes, confidences and counts). Set NELLY_TRACE_FULL=1 on your own machine to keep them;
-such a file must be cropped or cleaned before it is shown to anyone. No key or header is ever written.
+such a file must be cropped or cleaned before it is shown to anyone. No key or header is ever written, and
+credential-shaped values (api_key=..., Bearer ..., sk-..., ghp_..., AKIA..., JWTs) are scrubbed in every mode.
 """
 import json
 import os
+import re
 
 TOP_LOOK_ELEMENTS = 30
+_SECRET_KEY = re.compile(r"(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|authorization|secret)")
+_SECRET = re.compile(
+    r"(?i)(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|authorization|secret)\b\s*[=:]\s*)"
+    r"(?:\"[^\"]*\"|'[^']*'|[^\s,;]+)"
+    r"|\bBearer\s+[A-Za-z0-9._~+/=-]+|\bsk-(?:proj-)?[A-Za-z0-9_-]{16,}\b|\bAKIA[0-9A-Z]{16}\b"
+    r"|\bgithub_pat_[A-Za-z0-9_]{20,}\b|\bgh[pousr]_[A-Za-z0-9]{20,}\b"
+    r"|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")
+
+
+def _scrub_secrets(value):
+    """Credential-shaped values are removed in every mode, even from a NELLY_TRACE_FULL=1 trace (from Team 1)."""
+    if isinstance(value, dict):
+        return {k: ("[credential redacted]" if _SECRET_KEY.search(str(k)) else _scrub_secrets(v))
+                for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_scrub_secrets(v) for v in value]
+    if isinstance(value, str):
+        return _SECRET.sub(lambda m: (m.group(1) or "") + "[credential redacted]", value)
+    return value
 
 
 def _full() -> bool:
@@ -36,7 +57,7 @@ def look_summary(ctx: dict) -> dict:
         els.append({"id": e.get("id"), "type": e.get("type"), "text": e.get("text"),
                     "bbox_norm": e.get("bbox_norm"), "confidence": e.get("confidence"),
                     "clickable": e.get("clickable")})
-    return {
+    return _scrub_secrets({
         "source": ctx.get("vision_source"),
         "detector": ctx.get("detector"),
         "app": ctx.get("app"),
@@ -49,7 +70,7 @@ def look_summary(ctx: dict) -> dict:
         "error": ctx.get("error"),
         "grounding": {k: g.get(k) for k in ("target", "element_id", "status", "confidence")} if g else None,
         "elements": els,
-    }
+    })
 
 
 def _clean_look(look: dict, full: bool) -> dict:
@@ -97,7 +118,7 @@ def build_trace(state: dict, report: dict = None, full: bool = None) -> dict:
         }
 
     esc = state.get("escalation") or {}
-    return {
+    return _scrub_secrets({
         "schema": "nelly.run_trace.v1",
         "task": state.get("goal") or state.get("task") or report.get("task"),
         "task_id": state.get("task_id"),
@@ -113,8 +134,9 @@ def build_trace(state: dict, report: dict = None, full: bool = None) -> dict:
         "final": report.get("headline"),
         "question": report.get("question"),
         "escalation": esc or None,
+        "performance": state.get("performance"),          # timings only (allow-listed metadata, no text)
         "redacted": not full,
-    }
+    })
 
 
 def _is_dry(state: dict) -> bool:

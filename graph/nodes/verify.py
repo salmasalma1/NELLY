@@ -22,7 +22,9 @@ def _persist(state, out):
     merged = {**state, **out}
     idx = merged.get("current_node_idx", 0)
     merged["step_number"] = max(0, int(idx) - 1)
-    audit.record(merged)
+    from gateway.performance import component, timed
+    with component("persistence"), timed("audit.record"):
+        audit.record(merged)
     return out
 
 
@@ -54,9 +56,11 @@ def verify_step_node(state: AgentState) -> dict:
             "requires_user": True,
         })
 
-    verdict = get_verifier().verify(
-        node, sub, state.get("grounding"), state.get("after_screenshot")
-    )
+    from gateway.performance import component, timed
+    with component("verify"), timed("node.verify"):
+        verdict = get_verifier().verify(
+            node, sub, state.get("grounding"), state.get("after_screenshot")
+        )
     # A step that was only a dry run (or never executed) proved nothing about the screen.
     # The verdict may still pass the wiring check, but it is recorded as NOT executed.
     executed = not any(s.get("status") in NOT_EXECUTED for s in (sub.get("steps_done") or []))

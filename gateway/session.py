@@ -14,10 +14,12 @@ What it adds on top of the graph:
 import re
 import sys
 import uuid
+from time import perf_counter
 
 from gateway.gateway import normalize_task
 from gateway.report import final_report, render
 from graph import control, safety_port
+from gateway.performance import PerformanceRecorder, bind_recorder, record_duration
 
 STOP_WORDS = {"stop", "cancel", "abort", "وقف", "قف", "الغي", "الغاء", "إلغاء", "ايقاف", "إيقاف"}
 EXIT_WORDS = {"exit", "quit", "خروج", "اخرج"}
@@ -94,21 +96,26 @@ class Session:
         init = normalize_task(goal, source="text", session_id=self.session_id)
         config = {"configurable": {"thread_id": init["task_id"]}}
         self.running = True
-        safety_port.grant_task(self.allow_task)
-        try:
-            from vision import vision_adapter                       # noqa: PLC0415
-            vision_adapter.warmup_async()                           # models load while the planner thinks
-            with safety_port.bind_approver(self.approver):
-                for event in self.graph.stream(init, config=config):
-                    if self.on_event:
-                        self.on_event(event)
-            final = dict(self.graph.get_state(config).values)
-        except KeyboardInterrupt:
-            control.cancel()
-            final = {**init, "status": "cancelled", "cancelled": True}
-        finally:
-            self.running = False
-            safety_port.grant_task(False)
+        recorder = PerformanceRecorder(init["task_id"])          # timings only: no prompt, screen text or key
+        started = perf_counter()
+        with bind_recorder(recorder):
+            safety_port.grant_task(self.allow_task)
+            try:
+                from vision import vision_adapter                   # noqa: PLC0415
+                vision_adapter.warmup_async()                       # models load while the planner thinks
+                with safety_port.bind_approver(self.approver):
+                    for event in self.graph.stream(init, config=config):
+                        if self.on_event:
+                            self.on_event(event)
+                final = dict(self.graph.get_state(config).values)
+            except KeyboardInterrupt:
+                control.cancel()
+                final = {**init, "status": "cancelled", "cancelled": True}
+            finally:
+                self.running = False
+                safety_port.grant_task(False)
+                record_duration("task.total", (perf_counter() - started) * 1000)
+            final["performance"] = recorder.snapshot()
 
         final.setdefault("language", init["language"])
         report = final_report(final)

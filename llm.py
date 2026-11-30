@@ -180,20 +180,40 @@ def chat_json(system: str, user: str, model: str = "qwen3-vl-plus", temperature:
 
 
 def chat_text(messages: list, model: str = "qwen3-vl-plus", temperature: float = 0.0, force_model: bool = False) -> str:
-    """One chat call -> the answer text. Raises LLMUnavailable (no key) or LLMError (provider error / timeout)."""
+    """One chat call -> answer text; records duration without retaining prompts or responses."""
     if not available():
         raise LLMUnavailable("no API key: set NELLY_LLM_API_KEY (or the legacy DASHSCOPE_API_KEY)")
-    import openai
+
+    from time import perf_counter
+    from gateway.performance import record_duration
+
+    started = perf_counter()
+    outcome = "ok"
+    error_type = None
     base_url = _base_url()
-    client = openai.OpenAI(api_key=_key(), base_url=base_url, timeout=llm_timeout(), max_retries=llm_retries())
-    if not force_model:                                      # force_model: the caller named this model on purpose
-        model = provider_settings()["model"] or model        # NELLY_LLM_MODEL wins over the caller's default
+    selected_model = model
     try:
+        import openai
+        client = openai.OpenAI(api_key=_key(), base_url=base_url, timeout=llm_timeout(), max_retries=llm_retries())
+        if not force_model:                                  # force_model: the caller named this model on purpose
+            selected_model = provider_settings()["model"] or model
         extra = {"max_tokens": llm_max_tokens()} if llm_max_tokens() else {}
-        resp = client.chat.completions.create(model=model, temperature=temperature, messages=messages, **extra)
-    except Exception as e:                                   # noqa: BLE001
-        err = _as_llm_error(e, base_url)
-        if err is None:
-            raise
-        raise err from None                                  # 'from None': the provider's text may echo the key
-    return (resp.choices[0].message.content or "").strip()
+        try:
+            resp = client.chat.completions.create(model=selected_model, temperature=temperature,
+                                                  messages=messages, **extra)
+        except Exception as e:                               # noqa: BLE001
+            err = _as_llm_error(e, base_url)
+            if err is None:
+                raise
+            raise err from None                              # provider text may echo a secret
+        return (resp.choices[0].message.content or "").strip()
+    except Exception as exc:
+        outcome = "error"
+        error_type = type(exc).__name__
+        raise
+    finally:
+        metadata = {"model": selected_model, "provider_host": _host(base_url),
+                    "sdk_retries": llm_retries(), "timeout_s": llm_timeout()}
+        if error_type:
+            metadata["error_type"] = error_type
+        record_duration("llm.request", (perf_counter() - started) * 1000, outcome, metadata)
