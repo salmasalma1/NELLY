@@ -1,11 +1,17 @@
 """
-Boundary check for Team 1's ScreenObservation (v0.3).
+Boundary check for Team 1's ScreenObservation (v0.3 and v0.4).
+v0.4 only ADDS optional fields (UIA and Win32 provenance, per-layer status); nothing we rely on changed.
 Structural only: we check what WE rely on. Team 1 owns the full schema; a failure here is a
 CONTRACT failure on their side of the boundary, not a bug in the orchestrator.
 """
 from typing import Tuple
 
-SUPPORTED_MAJOR_MINOR = ("0.3",)
+SUPPORTED_MAJOR_MINOR = ("0.3", "0.4")
+
+
+def supported_version(ver) -> bool:
+    """True for "0.3", "0.4" and their patch versions ("0.4.1"); False for "0.30", "0.5", "", None."""
+    return ".".join(str(ver or "").split(".")[:2]) in SUPPORTED_MAJOR_MINOR
 
 
 def validate_observation(raw) -> Tuple[bool, list]:
@@ -14,7 +20,7 @@ def validate_observation(raw) -> Tuple[bool, list]:
     if not isinstance(raw, dict):
         return False, [f"observation is {type(raw).__name__}, not a dict"]
     ver = str(raw.get("schema_version") or "")
-    if not any(ver.startswith(v) for v in SUPPORTED_MAJOR_MINOR):
+    if not supported_version(ver):
         errs.append(f"schema_version {ver!r} not in {SUPPORTED_MAJOR_MINOR}")
     els = raw.get("elements")
     if not isinstance(els, list):

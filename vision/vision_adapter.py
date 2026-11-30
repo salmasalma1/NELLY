@@ -172,8 +172,10 @@ def _observe_once(screenshot=None, target=None, allow_vlm: bool = False, gen=Non
     if obs is None:
         raise RuntimeError("nelly_vision returned no observation")
     data = obs.model_dump(mode="json")
-    if data.get("schema_version") != "0.3":
-        raise ValueError(f"expected ScreenObservation 0.3, got schema_version={data.get('schema_version')!r}")
+    from vision.validate import SUPPORTED_MAJOR_MINOR, supported_version
+    if not supported_version(data.get("schema_version")):
+        raise ValueError(f"expected ScreenObservation {' or '.join(SUPPORTED_MAJOR_MINOR)}, "
+                         f"got schema_version={data.get('schema_version')!r}")
     # what the coordinate manager needs later to turn a box into a click point
     grounding = getattr(res, "grounding", None)          # F3: Team 1's own answer for `target`, when it gives one
     if gen is not None and gen != _gen[0]:
