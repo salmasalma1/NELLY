@@ -31,7 +31,9 @@ def check_plan(goal: str, nodes: list) -> dict:
         return {"ok": True, "method": "skipped", "reason": "disabled_by_NELLY_PLAN_CHECK",
                 "missing": [], "extra": []}
     try:
-        out = llm.chat_json(SYSTEM, f"User request: {goal}\n\nPlan:\n{json.dumps(nodes, ensure_ascii=False, indent=1)}")
+        from gateway.performance import component
+        with component("plan_check"):
+            out = llm.chat_json(SYSTEM, f"User request: {goal}\n\nPlan:\n{json.dumps(nodes, ensure_ascii=False, indent=1)}")
     except llm.LLMUnavailable:
         return {"ok": True, "method": "skipped", "reason": "no_model_plan_not_checked",
                 "missing": [], "extra": []}

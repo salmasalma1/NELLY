@@ -50,8 +50,10 @@ def director_node(state: AgentState) -> dict:
         kept_results = (state.get("sub_results") or [])[:done]
 
         try:
-            new_nodes = plan_task(goal, vision_ctx=vision, memory_ctx=kept_results,
-                                  replan_ctx=_replan_context(state, done))
+            from gateway.performance import component, timed
+            with component("director"), timed("director.replan", {"attempt": state.get("replans", 0)}):
+                new_nodes = plan_task(goal, vision_ctx=vision, memory_ctx=kept_results,
+                                      replan_ctx=_replan_context(state, done))
         except PlanError as e:
             return _plan_failed(e)
         rnd = state.get("plan_round", 1)
@@ -70,7 +72,9 @@ def director_node(state: AgentState) -> dict:
 
     # ---- FIRST PLAN ----
     try:
-        nodes = plan_task(goal, vision_ctx=vision, memory_ctx=state.get("sub_results"))
+        from gateway.performance import component, timed
+        with component("director"), timed("director.plan"):
+            nodes = plan_task(goal, vision_ctx=vision, memory_ctx=state.get("sub_results"))
     except PlanError as e:
         return _plan_failed(e)
     nodes = ns.fresh(nodes)
