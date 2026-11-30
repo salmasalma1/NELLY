@@ -1,86 +1,181 @@
-# Orchestrator with Delegation
+# NELLY
 
-orchestration and plannin of NELLY, a voice/text Windows desktop agent that works by lookin at the
-screen. The Orchestrator plans, a Delegator carries each sub-goal to a worker, the worker does it, and every
-sub-goal is verified before the next one starts.
+**A Windows desktop agent that works by looking at the screen.** You tell NELLY what you want in plain
+language ("open Notepad, type this, and save it as notes.txt"). It plans the task, carries out each part
+one action at a time by looking at the live screen, asks you before anything risky, and gives you an honest
+report at the end.
 
+NELLY is a graduation project built by three teams. This repository holds the **orchestrator**: the planner,
+the worker loop, the safety gate and the final report (Team 2). Vision and execution come from Team 1, and
+safety and storage from Team 3.
+
+> **Project status:** in active development. The full flow runs end to end in dry run, and individual live
+> steps have worked on a real Windows machine. A full live task from start to finish has not yet succeeded.
+> Parts that are not finished are labelled in the code and in every report (`mock`, `interim`, `skipped`,
+> `dry_run`, `fake`). They are never shown as success.
+
+---
+
+## What it does
+
+- **Plans** a request into a short list of sub-goals. Each sub-goal names one app and has a condition you
+  could check on the screen ("the title bar shows notes.txt").
+- **Acts** on each sub-goal in a loop: look at the screen, choose one action on a real on-screen element,
+  pass it through safety, do it, look again.
+- **Checks** each sub-goal before moving on. When a step fails it tries again or re-plans (at most twice).
+  If it is still stuck, it asks you.
+- **Asks first** for anything risky. Deleting, sending, paying, submitting, installing and similar actions
+  always need your approval.
+- **Reports honestly.** It never says "done" for something it did not really do, and it says "checked on the
+  screen" only when a check on the screen actually confirmed every step.
+
+## How it works
+
+```mermaid
+flowchart LR
+    U([Your request]) --> G[Gateway]
+    G --> D[Director<br/>plans sub-goals]
+    D --> PC[Plan check<br/>optional]
+    PC --> DL[Delegate]
+    DL --> W
+    subgraph W [Worker loop, one sub-goal]
+        direction LR
+        P[Look<br/>Team 1 vision] --> A[Decide ONE action<br/>LLM]
+        A --> S[Safety gate]
+        S --> E[Execute]
+        E --> P
+    end
+    W --> V[Verify step]
+    V -->|next| DL
+    V -->|failed| D
+    V -->|stuck| X[Ask you]
+    V -->|all done| F[Final report]
 ```
-TaskRequest -> Director (plan) -> Plan check -> Delegate -> Worker -> Verify step -> next | replan | escalate -> Finalize
-```
 
-## Layout
+1. **Gateway** turns your text into a task request and detects its language. Voice input is not connected yet.
+2. **Director** asks the planning model for sub-goals, validates them, and corrects itself once if the plan is
+   invalid. It never falls back to a guessed plan.
+3. **Plan check** (optional) asks the model whether the plan matches what you asked for.
+4. **Delegate** hands one sub-goal to a worker. It does not plan or judge anything itself.
+5. **Worker** looks at the screen through Team 1's vision. The model sees the most relevant elements (60 by
+   default) and picks one allowed action: `click`, `double_click`, `type`, `press`, `scroll`, `open_app`,
+   `focus_window` or `finish`. An element id that is not on the screen is rejected before anything runs.
+6. **Safety gate** approves, blocks or asks you. It is the only path to the mouse and keyboard.
+7. **Verify** decides whether the sub-goal is really finished, then routes to the next one, a re-plan, a
+   question for you, or the final report.
 
-| Path | Role |
-|---|---|
-| `gateway/gateway.py` | Text -> normalized `TaskRequest` (language detected); voice is a stub that refuses until Whisper is wired |
-| `gateway/session.py` | One conversation: stop command, answers to questions, new task per request, Ctrl+C |
-| `gateway/report.py` | End-of-task report in the user's language; never says "done" unless the state says so |
-| `graph/control.py` | The stop switch, checked between nodes and before every worker action |
-| `reasoning.py`, `planner.py` | The planner's brain (Qwen `qwen3-vl-plus`): request -> nodes with flags; validated, one self-correction, no silent fallback |
-| `graph/builder.py` | Wires the graph: director -> plan_check -> delegate -> verify_step -> (delegate / director / escalate / finalize) |
-| `graph/state.py` | `AgentState` (declare every new state key here) |
-| `graph/nodes/director.py` | Plans; on replan keeps verified nodes and re-plans from the failed one |
-| `graph/nodes/plan_check.py` | Checks the plan matches the request before anything runs |
-| `graph/nodes/delegate.py` | Runs ONE node via the worker (carrier, no LLM) |
-| `graph/subgraphs/app_subgraph.py` | The worker: look -> decide one action -> safety -> act, in a loop (steps are hints) |
-| `graph/action_decider.py` | LLM picks one allowed action and an on-screen element id; invalid answers are rejected |
-| `graph/safety_port.py` | The only door to the machine: frozen decision words (approved / rejected / needs_user_approval / blocked), approval scopes, run-bound approver, proposal hash. Team 3's Dispatcher plugs in via `NELLY_SAFETY_MODULE` (mock until then) |
-| `graph/nodes/verify.py`, `verifier.py` | Per-node verify (VLM on a fresh screenshot, rule fallback) and finalize |
-| `persistence/` | Checkpoint/audit seam: redaction, then Team 3's `db_helpers` store (shim fallback) |
-| `execution/desktop_adapter.py` | INTERIM executor (click / type / press via pyautogui) until Team 1 delivers theirs. **Dry run by default**; real input only with `NELLY_LIVE_INPUT=1`. Never computes pixels itself: the click point comes from Team 1's coordinate manager (`vision_adapter.resolve_point`, not wired yet). Mouse to a screen corner = stop |
-| `vision/` | Team 1 ScreenObservation 0.3 used as-is (`bbox_norm` = [x1,y1,x2,y2], `clickable`); `vision_adapter.py` is the only file that imports their package; quality gate; labelled FAKE screen when vision is not installed (dry runs only) |
-| `schemas/`, `specs/` | Frozen contracts and integration notes |
-| `tools/` | Smoke tests |
+## Safety
 
-## Run
+- **Dry run by default.** Nothing is clicked or typed unless `NELLY_LIVE_INPUT=1` is set.
+- **Approvals.** You answer `y/n` in the terminal. You can allow a whole task up front with
+  `--allow-task` (or start an interactive line with `allow:`). That never covers delete, send, submit, pay,
+  purchase, uninstall, format or destructive keys.
+- **Emergency stop.** Press Ctrl+C, type `stop`, or move the mouse into a screen corner.
+- **Fails closed.** If the safety module gives an unknown answer or crashes, the action is blocked.
+- **What runs is what was approved.** Each approved action is hashed, and the hash is checked again just
+  before the action runs.
+- **Secrets stay local.** Keys live only in `.env` (git-ignored) or environment variables and are never printed.
+
+## Quick start
+
+Requirements: Windows 10 or 11, Python 3, and an API key for any OpenAI-compatible model provider.
 
 ```bash
+git clone https://github.com/salmasalma1/NELLY.git
+cd NELLY
 pip install -r requirements.txt
-cp .env.example .env          # then put your own NELLY_LLM_API_KEY, NELLY_LLM_BASE_URL, NELLY_LLM_MODEL in .env (never commit it)
-python run.py "your task"     # one task
-python run.py                 # interactive: type a task, "stop" or Ctrl+C stops it, "exit" leaves
+copy .env.example .env        # then fill in NELLY_LLM_API_KEY, NELLY_LLM_BASE_URL, NELLY_LLM_MODEL
 ```
 
-Input is text for now (voice is not wired). If a run ends with a question for you, your next message is the answer.
+```bash
+python run.py "open Notepad and type hello"     # one task (dry run: nothing is really clicked)
+python run.py                                   # interactive: type tasks; "stop" or Ctrl+C stops; "exit" leaves
+python run.py --trace "your task"               # also writes runs/run_<id>.json and an HTML viewer
+```
 
-With no model key (`NELLY_LLM_API_KEY`, or the legacy `DASHSCOPE_API_KEY`) the system still runs, but honestly: the planner cannot plan (it fails instead of
-guessing), the plan check and verifier are marked `skipped`/rule-only, and the worker uses the legacy
-one-action-per-step parser. Anything not really executed is reported as `dry_run`, never `completed`.
+Real screen reading needs Team 1's vision package (`nelly_vision`, `contracts`) installed, with
+`NELLY_DETECTOR_WEIGHTS` pointing at their detector weights. Without vision, NELLY uses a labelled fake
+screen, and only in dry run.
 
-## Settings (environment variables)
+When you are ready for real input, set `NELLY_LIVE_INPUT=1`. Start with harmless tasks and stay at the machine.
 
-The full list, with defaults, is in [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md). The most used:
+## Configuration
 
-| Variable | Meaning |
+Everything is set with environment variables. The full list, with defaults, is in
+[docs/ENVIRONMENT.md](docs/ENVIRONMENT.md). The ones you will use most:
+
+| Variable | What it does |
 |---|---|
-| `NELLY_LLM_API_KEY` | Model key (any OpenAI-compatible provider). In `.env` only, never committed or printed |
-| `NELLY_LLM_BASE_URL` | The provider's API address. Set `NELLY_LLM_MODEL` with it (start-up warning otherwise) |
-| `NELLY_LLM_MODEL` | The model name at that provider |
-| `NELLY_LLM_TIMEOUT` | Seconds to wait for the model (default 60); then a clear error, not a hang |
-| `NELLY_VERIFIER` | `rule` = offline structural verifier; `vlm` = screenshot check with the model above; unset = vlm only when a key exists |
-| `NELLY_DETECTOR_WEIGHTS` | Path to Team 1's trained detector (`best.pt`); start-up warning when missing |
-| `DASHSCOPE_API_KEY`, `DASHSCOPE_BASE_URL` | **Legacy.** Used only when no `NELLY_LLM_*` variable is set |
-| `NELLY_MAX_ACTIONS` | Worker leash per sub-goal (default 8) |
-| `NELLY_ACTION_DECIDER=legacy` | Force the old prefix parser |
-| `NELLY_SAFETY_MODULE` | Module exposing `check(request)` for the real Safety |
-| `NELLY_POLICY_MODE` | `standard` (ask only the always-ask list) or `strict` (also ask above low risk) |
-| `NELLY_APP_ALLOWLIST` | Comma list of apps that need no approval (default: the Safety schema's apps); any other app always asks |
-| `NELLY_NO_PROMPT=1` | Never ask on the terminal: a run that needs approval pauses |
-| `NELLY_CHECKPOINT_MODULE`, `NELLY_REQUIRE_STORE=1` | Which store to import; fail instead of using the shim |
-| `NELLY_PERSIST=0` | Turn persistence off |
-| `NELLY_GRAPH_DB` | LangGraph checkpoint file (separate from the store's `agent.db`) |
+| `NELLY_LLM_API_KEY`, `NELLY_LLM_BASE_URL`, `NELLY_LLM_MODEL` | The model provider, used for every model call. Keep them in `.env`. |
+| `NELLY_PLAN_MODEL` | Optional stronger model, used only for planning (once per task). |
+| `NELLY_LLM_MAX_TOKENS` | Upper limit on answer length. Raise it for reasoning models that otherwise cut their JSON. |
+| `NELLY_LIVE_INPUT` | `1` = real mouse and keyboard. Unset = dry run. |
+| `NELLY_CAPTURE` | `window` = read only the foreground window, which makes OCR much faster. |
+| `NELLY_DETECTOR_WEIGHTS` | Path to Team 1's detector weights. |
+| `NELLY_TOP_ELEMENTS` | How many screen elements the model sees (10 to 200, default 60). |
+| `NELLY_MAX_ACTIONS` | Actions allowed per sub-goal (default 8). |
+| `NELLY_SAFETY_MODULE` | Module that provides the real `check(request)` from Team 3. |
 
-## Design rules
+## Tools
 
-- One planner. The Delegator never plans or judges.
-- A node's `steps` are hints; the worker decides each real action from the live screen.
-- The worker never judges success: Verify does, on a fresh screenshot.
-- Replans are capped (2). A plan that does not match the request is re-planned once, then escalated.
-- Skipped, mocked or legacy behaviour is always labelled, never hidden.
-- Safety fails closed: an unknown decision or a crashing module is a block, and with no approver bound a run pauses and says why.
-- What runs is exactly what was approved: the request's hash is stored and re-checked before acting.
-- Two levels are recorded: the plan node (status, round, verdict) and each action (decision, approval, result).
+| Command | What it answers |
+|---|---|
+| `python tools/time_breakdown.py` | Where does the time go, vision or model? (no clicks) |
+| `python tools/llm_bench.py --list` | Which models does my provider serve? |
+| `python tools/llm_bench.py --models a,b` | Which model should decide actions and which should plan? (synthetic screens) |
+| `python tools/vision_check.py --target "Save"` | Does the real vision find a target and give a click point? |
+| `python tools/executor_check.py` | Does the executor move the mouse and type on this machine? (no vision) |
+| `python tools/test_planning.py` | Does the planner break tasks down well? |
+| `python tools/run_viewer.py runs/run_X.json` | Turn a run trace into one HTML page. |
 
-### Model provider
-Set `NELLY_LLM_API_KEY`, `NELLY_LLM_BASE_URL` and `NELLY_LLM_MODEL` for any OpenAI-compatible provider; every model call (planner, decider, plan check, VLM verifier) uses the same settings, and `run.py` prints the provider host and model at start (never the key). The DashScope variables are legacy, used only when no `NELLY_LLM_*` is set
-(they win over the DashScope variables). The screenshot-based Verify needs a vision model; with a text-only model set `NELLY_VERIFIER=rule`.
+## Tests
+
+```bash
+python tests/run_all.py              # offline: no key, no network, no screen
+python tests/run_without_team1.py    # the same checks on a machine without Team 1's vision package
+```
+
+Every test fakes the model and drives the real nodes and routing. A test that cannot run on a machine
+(for example, when the vision package is missing) reports `SKIP` and does not count as a failure.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `run.py` | Command-line entry point |
+| `gateway/` | Text input, conversation session, final report, run traces |
+| `reasoning.py`, `planner.py` | The planner: prompt, validation, one self-correction |
+| `graph/` | LangGraph wiring, state, nodes (director, plan check, delegate, verify, escalate), the worker loop, the action decider and the safety gate |
+| `vision/` | The only door to Team 1's vision: adapter, ranking, quality gate, target checks |
+| `execution/` | Interim desktop executor (dry run by default) and the bridge to Team 1's executor |
+| `persistence/` | Checkpoints and audit log, with secrets redacted. A local SQLite shim stands in until Team 3's store is delivered. |
+| `verifier.py` | Per-step verification (rule-based; screenshot-based when a vision model is set) |
+| `schemas/`, `specs/` | Shared contracts with Team 1 and Team 3 |
+| `tools/`, `tests/` | Diagnostics and offline tests |
+| `docs/` | Environment variable reference |
+
+## Teams
+
+| Team | Owns |
+|---|---|
+| Team 1 | Vision (screen capture, OCR, element detection, grounding) and execution |
+| Team 2 | Orchestrator: planning, worker loop, safety gate integration, verification, reporting (this repository) |
+| Team 3 | Safety policy (`check()`) and storage (`db_helpers`, `checkpointSaver`) |
+
+## Known limitations
+
+- One look at the screen takes about 12 to 30 seconds on CPU, mostly OCR. Faster options under study:
+  OCR on GPU, skipping a look when the screen has not changed, and Windows UI Automation first with vision
+  as fallback.
+- Step verification is currently structural. A stronger check of each sub-goal's "done when" condition from
+  the last look is planned.
+- Team 3's safety module and store are not delivered yet. A clearly labelled mock and a local shim stand in
+  for them.
+- Voice input is not connected.
+
+## Contributing
+
+- Work on a branch and open a pull request. Nothing is pushed straight to `main`.
+- Never commit `.env`, keys, screenshots, OCR text, traces (`runs/`), logs or `agent.db`.
+- Keep honesty labels. A dry run is never a success.
+- Use team names, not personal names, in code, commits and docs.
