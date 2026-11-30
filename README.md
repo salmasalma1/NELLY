@@ -28,46 +28,25 @@ task is finished unless it really is.
 
 NELLY is built by three teams around one loop: **Plan → Delegate → Perceive → Act → Verify → Report.**
 
-```mermaid
-flowchart TB
-    U([User: text now, voice later]) --> GW[Gateway<br/>session · task id · stop]
-
-    subgraph T2 [Team 2: orchestrator and brain]
-        GW --> DIR[Director / Planner<br/>LLM: request → sub-goals]
-        DIR --> PC[Plan check<br/>optional LLM review]
-        PC --> DEL[Delegator<br/>carrier only, no LLM]
-        VER[Verify step] -->|next sub-goal| DEL
-        VER -->|failed, max 2| DIR
-        VER -->|stuck| ESC[Escalate<br/>ask the user]
-        VER -->|all done| FIN[Finalize<br/>honest report]
-    end
-
-    subgraph WK [Worker: one per sub-goal]
-        P1[1 · Perceive] --> P2[2 · Decide ONE action<br/>LLM + element id]
-        P2 --> P3[3 · Safety port]
-        P3 --> P4[4 · Execute]
-        P4 --> P1
-    end
-
-    DEL --> P1
-    P4 --> VER
-
-    subgraph T1 [Team 1: vision and execution]
-        VIS[Perception pipeline<br/>UIA · OCR · YOLO · VLM]
-        EXE[Execution adapter<br/>click point · window check]
-    end
-
-    subgraph T3 [Team 3: safety and data]
-        SAF[Safety / Dispatcher<br/>risk · approval · audit]
-        DB[(Database<br/>checkpoints · audit log)]
-    end
-
-    P1 <--> VIS
-    P3 <--> SAF
-    P4 <--> EXE
-    VER -. checkpoint .-> DB
-    FIN --> R([Report to the user])
 ```
+TaskRequest -> Director (plan) -> Plan check -> Delegate -> Worker -> Verify step -> next | replan | escalate -> Finalize
+
+Worker (one per sub-goal):  Perceive -> Decide ONE action -> Safety port -> Execute -> Perceive again
+```
+
+| Step | Team | Role |
+|---|---|---|
+| Gateway | 2 | Text request -> task (language detected); `stop` and Ctrl+C |
+| Director / planner | 2 | LLM turns the request into sub-goals with a "done when" condition |
+| Plan check | 2 | Optional LLM review: does the plan match the request? |
+| Delegate | 2 | Hands one sub-goal to a worker; never plans or judges |
+| Worker | 2 | Looks, decides one action, passes safety, acts, looks again |
+| Perception | 1 | Screen -> elements, text, boxes, click points |
+| Execution | 1 | Clicks and types at the resolved point (interim executor until Team 1's is default) |
+| Safety / Dispatcher | 3 | Risk, approval, audit (mock until delivered) |
+| Verify step | 2 | next sub-goal, re-plan (max 2), or ask the user |
+| Finalize | 2 | Honest report in the user's language |
+| Database | 3 | Checkpoints and audit log (local shim until delivered) |
 
 ## Perception: how NELLY understands the screen
 
@@ -75,24 +54,16 @@ NELLY uses a **hybrid adaptive perception pipeline**: it tries the fastest relia
 back to heavier ones only when needed. Whatever the source, the result is one structured description of the
 screen, so the planner and the worker never care where it came from.
 
-```mermaid
-flowchart TB
-    CMD([User command + desktop screenshot]) --> CAP[1 · Screen capture<br/>whole screen or foreground window]
-    CAP --> UIA{2 · Windows UI Automation<br/>names · roles · bounds<br/>found and confident?}
-    UIA -->|yes| REP
-    UIA -->|no| HV
-    subgraph HV [3 · Hybrid vision]
-        OCR[OCR<br/>PaddleOCR: text] --> FUS
-        YOLO[Object detection<br/>custom UI YOLO: icons and controls] --> FUS
-        FUS[4 · Fusion and grounding<br/>merge text and boxes · match targets · resolve coordinates]
-    end
-    HV --> CONF{Confident?}
-    CONF -->|yes| REP
-    CONF -->|no| VLM[5 · VLM fallback<br/>ambiguous cases]
-    VLM --> REP
-    REP[6 · Structured screen<br/>elements · labels · boxes · confidence · source · clickable]
-    REP --> ACT[7 · Planner → safety → executor]
-    ACT --> PV[8 · Post-action verification]
+```
+Screen capture -> UI Automation (found and confident?) --yes--> Structured screen
+                        | no
+                        v
+                 OCR + UI detector (YOLO) -> Fusion and grounding (confident?) --yes--> Structured screen
+                                                     | no
+                                                     v
+                                               VLM fallback -> Structured screen
+
+Structured screen -> Planner / worker -> Safety -> Executor -> Post-action verification
 ```
 
 | Stage | What it does | Status |
