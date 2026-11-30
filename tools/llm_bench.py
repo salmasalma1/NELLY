@@ -102,8 +102,10 @@ DECIDER_CASES = [
 def decider_messages(case):
     from graph.action_decider import SYSTEM_LOOP
     from vision.adapter import to_prompt
+    from knowledge.shortcuts import shortcuts_for
     user = (f"App: {case['app']}\nSub-goal: {case['node']}\nDone when: {case['flag']}\n"
             f"Hints: {case['hints']}\nAlready done: {case['history'] or 'nothing yet'}\n\n"
+            f"Keyboard shortcuts:\n{shortcuts_for(case['app'])}\n\n"
             f"Screen now:\n{to_prompt(case['screen'])}")
     return [{"role": "system", "content": SYSTEM_LOOP}, {"role": "user", "content": user}]
 
