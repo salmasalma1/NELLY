@@ -32,12 +32,18 @@ import time
 from graph import control
 
 TOOLS = {"click": "click_element", "double_click": "double_click_element", "type": "type_text", "press": "press_keys", "scroll": "scroll", "open_app": "open_app"}
+SUPPORTED = tuple(TOOLS)
 STATUS = {"ok": "success", "blocked": "blocked", "skipped": "cancelled", "error": "failed"}
 STRATEGY = {True: "team1_dryrun", False: "team1_desktop"}
 TEAM1_PACKAGES = ("contracts", "nelly_vision")
 TEAM1_MISSING = "NELLY_EXECUTOR=team1 needs Team 1's vision package (contracts, nelly_vision) installed"
 
 _executors = {}                 # one instance of each, created on first use (the desktop one remembers launches)
+
+
+def supported_actions() -> tuple[str, ...]:
+    """Actions with an actual Team 1 ToolCall translation."""
+    return SUPPORTED
 
 
 class Team1Unavailable(SystemExit):
@@ -74,12 +80,14 @@ class _ControlStop(threading.Event):
 
 
 def _coords():
-    """F7: Team 1's CoordinateManager with the age limit from NELLY_MAX_OBS_AGE (its max_age_s parameter; Team 1's
-    default 15 s when unset). Team 1's rule itself is unchanged."""
-    from nelly_vision.coordinates import CoordinateManager                    # noqa: PLC0415
+    """Create the coordinate manager with a finite, positive observation-age budget."""
+    import math
+    from nelly_vision.coordinates import CoordinateManager
     try:
         max_age = float(os.getenv("NELLY_MAX_OBS_AGE", "15"))
-    except ValueError:
+    except (TypeError, ValueError, OverflowError):
+        max_age = 15.0
+    if not math.isfinite(max_age) or max_age <= 0:
         max_age = 15.0
     return CoordinateManager(max_age_s=max_age)
 
@@ -109,79 +117,121 @@ def _result(req, status, t0, dry, *, reject_code=None, error=None, evidence=None
 
 
 def to_tool_call(req: dict):
-    """Our request -> (Team 1 ToolCall, app). Raises ValueError(code, text) when it cannot be translated."""
-    from contracts import ToolCall                                            # noqa: PLC0415  (Team 1)
-    action = (req.get("action_type") or "").lower()
+    """Translate and validate the frozen request before constructing Team 1's ToolCall."""
+    from contracts import ToolCall
+    if not isinstance(req, dict):
+        raise ValueError("bad_request", "request must be an object")
+    action = str(req.get("action_type") or "").lower()
     tool = TOOLS.get(action)
     if tool is None:
         raise ValueError("unsupported_action", f"{action!r} has no Team 1 tool ({sorted(TOOLS)})")
     if not req.get("action_id"):
         raise ValueError("bad_request", "the request has no action_id")
     params = req.get("parameters") or {}
+    if not isinstance(params, dict):
+        raise ValueError("bad_request", "parameters must be an object")
     app = req.get("application")
     if tool == "type_text":
-        if "text" not in params:
-            raise ValueError("bad_request", "type without text")
-        args = {"text": str(params["text"])}
+        value = params.get("text")
+        if not isinstance(value, str) or len(value) > 100000 or "\x00" in value:
+            raise ValueError("bad_request", "type requires text of at most 100000 characters and no NUL byte")
+        args = {"text": value}
         if params.get("clear_first"):
             args["clear_first"] = True
     elif tool == "press_keys":
-        keys = [str(k).lower() for k in (params.get("keys") or [])]
-        if not keys:
-            raise ValueError("bad_request", "press without keys")
+        aliases = {"control": "ctrl", "return": "enter", "escape": "esc"}
+        allowed = {"ctrl", "alt", "shift", "win", "winleft", "enter", "tab", "esc", "backspace", "delete",
+                   "space", "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
+                   *{f"f{i}" for i in range(1, 13)}, *set("abcdefghijklmnopqrstuvwxyz0123456789")}
+        raw = params.get("keys")
+        if not isinstance(raw, list) or not raw or len(raw) > 4:
+            raise ValueError("bad_request", "press requires a list of one to four keys")
+        keys = [aliases.get(str(k).strip().lower(), str(k).strip().lower()) for k in raw]
+        if any(k not in allowed for k in keys) or len(set(keys)) != len(keys):
+            raise ValueError("bad_request", "press contains an unsupported or duplicate key")
         args = {"keys": keys}
     elif tool == "scroll":
         direction = str(params.get("direction") or "").lower()
         if direction not in ("up", "down", "left", "right"):
             raise ValueError("bad_request", f"scroll direction {direction!r} must be up, down, left or right")
         if not req.get("target_element_id"):
-            raise ValueError("bad_request", "scroll needs an element: the wheel goes to the window under the pointer")
-        args = {"direction": direction, "amount": max(1, min(15, int(params.get("amount") or 5)))}
+            raise ValueError("bad_request", "scroll needs a grounded element")
+        try:
+            amount = int(params.get("amount") if params.get("amount") is not None else 5)
+        except (TypeError, ValueError, OverflowError):
+            amount = 5
+        args = {"direction": direction, "amount": max(1, min(15, amount))}
     elif tool == "open_app":
         app = params.get("app") or app
-        args = {"name": str(app or "")}
+        if not isinstance(app, str) or not app.strip():
+            raise ValueError("bad_request", "open_app requires an app name")
+        args = {"name": app.strip()}
     else:
         args = {}
     try:
         call = ToolCall(call_id=str(req["action_id"]), tool=tool, args=args,
                         target_element_id=req.get("target_element_id"))
-    except Exception as e:                                                    # noqa: BLE001  (pydantic)
-        raise ValueError("bad_request", f"not a valid Team 1 ToolCall: {type(e).__name__}") from None
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError("bad_request", f"not a valid Team 1 ToolCall: {type(exc).__name__}") from None
     return call, app
 
 
 def _observation(req: dict):
-    """The observation Team 1 needs (it checks the window the elements came from). A dict passed in the request
-    wins; otherwise the last one vision.vision_adapter saw, which must be the request's observation_id."""
-    if isinstance(req.get("observation"), dict):
-        return req["observation"], None
-    from vision import vision_adapter                                         # noqa: PLC0415
-    last = getattr(vision_adapter, "_last", [None])[0]
-    if last is None:
-        return None, None
+    """Resolve exactly the observation named by the request; never borrow an unrelated last frame."""
+    supplied = req.get("observation")
     oid = req.get("observation_id")
-    if oid is not None and oid != last.get("screenshot_id"):
+    target_id = req.get("target_element_id")
+    if isinstance(supplied, dict):
+        supplied_id = supplied.get("screenshot_id")
+        if oid is None or supplied_id != oid:
+            return None, ("observation_mismatch", "the supplied observation does not match the request screenshot_id")
+        if target_id and not any(isinstance(e, dict) and e.get("id") == target_id
+                                 for e in (supplied.get("elements") or [])):
+            return None, ("no_target_element", f"target {target_id!r} is not in the supplied observation")
+        return supplied, None
+
+    if oid is None:
+        return None, ("observation_mismatch", "request has no observation_id; a live action needs an exact screenshot reference")
+    from vision import vision_adapter
+    last_box = getattr(vision_adapter, "_last", None)
+    last = last_box[0] if isinstance(last_box, (list, tuple)) and last_box else None
+    if not isinstance(last, dict):
+        return None, ("observation_mismatch", "there is no current Team 1 observation to bind")
+    last_id = last.get("screenshot_id")
+    if oid != last_id:
         return None, ("observation_mismatch", f"observation {oid!r} is not the last one seen: re-perceive")
     obs = last.get("observation")
-    return (obs.model_dump(mode="json") if hasattr(obs, "model_dump") else obs), None
+    obs = obs.model_dump(mode="json") if hasattr(obs, "model_dump") else obs
+    if not isinstance(obs, dict):
+        return None, ("observation_mismatch", "the last Team 1 observation payload is invalid")
+    if target_id and not any(isinstance(e, dict) and e.get("id") == target_id
+                             for e in (obs.get("elements") or [])):
+        return None, ("no_target_element", f"target {target_id!r} is not in the last observation")
+    return obs, None
 
 
 def from_action_result(req: dict, res, t0: float, dry: bool) -> dict:
-    """Team 1 ActionResult -> our result. The action_id is the request's, whatever the executor returned."""
+    """Do not report success unless Team 1 returned the exact call_id we dispatched."""
     team1 = getattr(res, "status", None)
-    status = STATUS.get(team1, "failed")
+    returned_id = getattr(res, "call_id", None)
+    matches = returned_id == str(req.get("action_id"))
     error = getattr(res, "error", None)
     code = None
-    if team1 == "blocked":
-        code = (error or "").split(":", 1)[0].strip() or "blocked"
-    elif team1 == "error" or team1 not in STATUS:
-        code = "executor_error"
+    if not matches:
+        code, team1 = "result_mismatch", "error"
+        error = f"Team 1 result call_id {returned_id!r} does not match request action_id {req.get('action_id')!r}"
+        status = "failed"
+    else:
+        status = STATUS.get(team1, "failed")
+        if team1 == "blocked":
+            code = (error or "").split(":", 1)[0].strip() or "blocked"
+        elif team1 == "error" or team1 not in STATUS:
+            code = "executor_error"
     point = getattr(res, "screen_point", None)
-    evidence = {"team1_status": team1, "call_id": getattr(res, "call_id", None), "tool": getattr(res, "tool", None),
+    evidence = {"team1_status": team1, "call_id": returned_id, "tool": getattr(res, "tool", None),
                 "before_id": getattr(res, "before_id", None), "after_id": getattr(res, "after_id", None),
                 "target_element_id": getattr(res, "target_element_id", None),
-                "screen_point": list(point) if point else None,
-                "call_id_matches": getattr(res, "call_id", None) == str(req.get("action_id"))}
+                "screen_point": list(point) if point else None, "call_id_matches": matches}
     return _result(req, status, t0, dry, reject_code=code, error=error, evidence=evidence)
 
 
@@ -204,8 +254,11 @@ def execute(req: dict) -> dict:
         # F1: the target must lie inside the named app's window (product guard, also for direct callers)
         from vision.target_guard import REASON, check_target                     # noqa: PLC0415
         element = next((e for e in (observation or {}).get("elements") or []
-                        if e.get("id") == call.target_element_id), None)
-        inside, why_not = check_target(element or {"id": call.target_element_id}, observation, app, live=not dry)
+                        if isinstance(e, dict) and e.get("id") == call.target_element_id), None)
+        if element is None:
+            return _result(req, "failed", t0, dry, reject_code="no_target_element",
+                           error=f"target {call.target_element_id!r} is missing from the bound observation")
+        inside, why_not = check_target(element, observation, app, live=not dry)
         if not inside:
             return _result(req, "blocked", t0, dry, reject_code=REASON, error=why_not)
     try:
