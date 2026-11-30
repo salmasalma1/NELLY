@@ -7,7 +7,8 @@ import os
 import sys
 import threading
 
-if not (importlib.util.find_spec("contracts") and importlib.util.find_spec("nelly_vision")):
+from team1_probe import available as _team1_available
+if not _team1_available():
     print("SKIP test_team1_stale_age.py: Team 1 vision package (contracts) is not installed")
     sys.exit(0)
 

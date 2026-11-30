@@ -60,7 +60,8 @@ A.run_app_subgraph("Notepad", "click field", ["click the field"], "t", flag="x",
 assert len(calls) == 1 and calls[0]["target_element_id"] == "e1", calls
 
 # 4) the Team 1 bridge refuses it too (product code, not only the worker), when Team 1's contracts exist
-if importlib.util.find_spec("contracts") and importlib.util.find_spec("nelly_vision"):
+from team1_probe import available as _team1_available
+if _team1_available():
     from execution import team1_bridge as B
     obs = {"screenshot_id": "s1", "window": WIN, "screen": SCREEN, "elements": [INSIDE, OUTSIDE]}
     out = B.execute({"action_id": "a1", "task_id": "t", "action_type": "click", "application": "Notepad",

@@ -55,7 +55,8 @@ assert VA.vision_timeout() == 180.0                                 # unreadable
 os.environ.pop("NELLY_VISION_TIMEOUT")
 
 # 4) a call that timed out must not overwrite the observation of a later call (needs Team 1's package)
-if importlib.util.find_spec("nelly_vision") and importlib.util.find_spec("contracts"):
+from team1_probe import available as _team1_available
+if _team1_available():
     import importlib
     VA2 = importlib.reload(VA)
 

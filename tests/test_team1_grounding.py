@@ -42,7 +42,8 @@ A.vision_adapter.last_grounding = lambda: G
 assert A.perceive_screen("Notepad", "click File")["grounding"] == G
 
 # 6) vision_adapter.observe keeps the GroundingResult that perceive_detailed returned (needs Team 1's package)
-if importlib.util.find_spec("nelly_vision") and importlib.util.find_spec("contracts"):
+from team1_probe import available as _team1_available
+if _team1_available():
     import importlib
     VA2 = importlib.reload(VA)
     class _Obs:

@@ -10,7 +10,7 @@ To check a machine without the vision package, run: python tests/run_without_tea
 """
 import os, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.getcwd()
+ROOT = os.path.dirname(HERE)                                         # the repo root, wherever this is started from
 
 
 def classify(returncode: int, stdout: str) -> str:
@@ -18,15 +18,19 @@ def classify(returncode: int, stdout: str) -> str:
     last = stdout.strip().splitlines()[-1] if stdout.strip() else ""
     if returncode == 0 and last.startswith("SKIP"):
         return "skip"
-    if returncode == 0 and "OK" in last:
+    low = last.strip().lower()
+    if returncode == 0 and ("OK" in last or low == "ok" or low.startswith("ok ")):   # some scripts print "ok ..."
         return "pass"
     return "fail"
 
 
 def main() -> int:
     counts = {"pass": 0, "skip": 0, "fail": 0}
-    for name in sorted(f for f in os.listdir(HERE) if f.startswith("test_")):
-        r = subprocess.run([sys.executable, os.path.join(HERE, name)], cwd=ROOT, env={**os.environ, "NELLY_DRY_RUN": "1"}, capture_output=True, text=True)
+    # the repo root on PYTHONPATH: a script under tests/ can import gateway, graph, vision ... like run.py does
+    pythonpath = os.pathsep.join(p for p in (ROOT, os.environ.get("PYTHONPATH")) if p)
+    env = {**os.environ, "NELLY_DRY_RUN": "1", "PYTHONPATH": pythonpath}
+    for name in sorted(f for f in os.listdir(HERE) if f.startswith("test_") and f.endswith(".py")):
+        r = subprocess.run([sys.executable, os.path.join(HERE, name)], cwd=ROOT, env=env, capture_output=True, text=True)
         kind = classify(r.returncode, r.stdout)
         counts[kind] += 1
         if kind == "skip":

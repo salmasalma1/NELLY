@@ -11,8 +11,12 @@ SECRET = "sk-test-SECRET-do-not-print-0123456789"
 os.environ.update({"NELLY_LLM_API_KEY": SECRET, "NELLY_LLM_BASE_URL": "https://llm.example.test/v1",
                    "NELLY_LLM_MODEL": "test-model"})
 os.environ.pop("NELLY_LLM_TIMEOUT", None)
-import httpx                                                        # noqa: E402
-import openai                                                       # noqa: E402
+try:
+    import httpx                                                    # noqa: E402
+    import openai                                                   # noqa: E402
+except ImportError:
+    print("SKIP test_llm_errors.py: install Delegator development dependencies (openai, httpx)")
+    sys.exit(0)
 import llm                                                          # noqa: E402
 
 REQ = httpx.Request("POST", "https://llm.example.test/v1/chat/completions")

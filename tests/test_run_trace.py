@@ -55,3 +55,14 @@ def test_html_is_self_contained_and_safe(tmp_path):
     assert "https://" not in page.replace("https://claude.ai", "")      # no network, no fonts, no CDN
     assert "/*__RUN_DATA__*/" not in page
     assert "FAKE SAMPLE" in make_html(None)                              # sample page stays labelled
+
+
+if __name__ == "__main__":                                       # tests/run_all.py runs each file as a script
+    import tempfile
+    from pathlib import Path
+    test_default_trace_hides_screen_text()
+    test_full_trace_keeps_text_only_when_asked()
+    test_dry_run_is_never_upgraded()
+    with tempfile.TemporaryDirectory() as _tmp:
+        test_html_is_self_contained_and_safe(Path(_tmp))
+    print("test_run_trace OK")

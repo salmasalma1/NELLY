@@ -49,8 +49,13 @@ assert team1_loaded() == ["execution.team1_bridge"], team1_loaded()   # the brid
 # 3) in a fresh process with Team 1 blocked (tests/no_team1): the switch stops with the message, the default works
 env = {k: v for k, v in os.environ.items() if k not in ("NELLY_LIVE_INPUT", "NELLY_EXECUTOR")}
 env["PYTHONPATH"] = os.pathsep.join(p for p in (BLOCKER, env.get("PYTHONPATH")) if p)
-py = lambda code, **extra: subprocess.run([sys.executable, "-c", code], env={**env, **extra},   # noqa: E731
-                                          capture_output=True, text=True)
+def py(code, **extra):
+    # Some managed Python environments preload a global sitecustomize before PYTHONPATH is applied.
+    # Load this test-only blocker explicitly so the test is deterministic in both environments.
+    blocker_file = os.path.join(BLOCKER, "sitecustomize.py")
+    bootstrap = f"import runpy; runpy.run_path({blocker_file!r})\n"
+    return subprocess.run([sys.executable, "-c", bootstrap + code], env={**env, **extra},
+                          capture_output=True, text=True)
 p = py("import contracts")
 assert p.returncode != 0 and "blocked by tests/no_team1" in p.stderr, p.stderr
 p = py("import graph.subgraphs.app_subgraph", NELLY_EXECUTOR="team1")
@@ -72,6 +77,7 @@ RA = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(RA)                                         # main() runs only as a script
 assert RA.classify(0, "x\nSKIP test_x.py: reason\n") == "skip"
 assert RA.classify(0, "test_x OK") == "pass"
+assert RA.classify(0, "ok") == "pass" and RA.classify(0, "ok parse_json") == "pass"
 assert RA.classify(1, "SKIP test_x.py: reason") == "fail"           # a SKIP line with a non-zero exit is a failure
 assert RA.classify(0, "") == "fail" and RA.classify(0, "done") == "fail"
 

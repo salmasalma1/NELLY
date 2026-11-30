@@ -17,7 +17,11 @@ import types                                                        # noqa: E402
 _no_dotenv = types.ModuleType("dotenv")                             # the real .env must never be read by this test
 _no_dotenv.load_dotenv = lambda *a, **k: False
 sys.modules["dotenv"] = _no_dotenv
-import openai                                                       # noqa: E402
+try:
+    import openai                                                   # noqa: E402
+except ImportError:
+    print("SKIP test_llm_provider_settings.py: install Delegator development dependencies (openai)")
+    sys.exit(0)
 import llm                                                          # noqa: E402
 import verifier as V                                                # noqa: E402
 
