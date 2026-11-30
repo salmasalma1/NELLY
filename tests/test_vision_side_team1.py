@@ -10,7 +10,8 @@ from vision import adapter as A, vision_adapter as VA                   # noqa: 
 # 1) OCR backend: inline by default, Team 1's worker on request, anything else is an error
 os.environ.pop("NELLY_OCR_BACKEND", None)
 assert VA.ocr_backend() == "inline"
-for raw, want in (("process", "process"), ("subprocess", "process"), ("paddle", "inline"), (" INLINE ", "inline")):
+for raw, want in (("process", "process"), ("subprocess", "process"), ("inprocess", "inline"),
+                  ("paddle", "inline"), (" INLINE ", "inline")):
     os.environ["NELLY_OCR_BACKEND"] = raw
     assert VA.ocr_backend() == want, raw
 os.environ["NELLY_OCR_BACKEND"] = "gpu-magic"

@@ -11,7 +11,7 @@ Contract:
 Rules:
   * the vision package is INSTALLED (pip install), never imported from a folder path
   * allow_vlm defaults to False: screenshots must not leave the machine unless we say so
-  * OCR backend (NELLY_OCR_BACKEND): "inline" (default here: PaddleOCR inside this process, as before) or "process"
+  * OCR backend (NELLY_OCR_BACKEND): "inprocess" (default here: PaddleOCR inside this process, as before) or "process"
     (Team 1's isolated OCR worker, started on the first read and kept alive; needs Team 1's nelly_vision with
     ocr_process, and by Team 1's default a CUDA Paddle: NELLY_OCR_DEVICE, NELLY_OCR_PYTHON, NELLY_OCR_MODEL_CACHE,
     NELLY_OCR_STARTUP_TIMEOUT / REQUEST_TIMEOUT / SHUTDOWN_TIMEOUT). Team 1's own default is "process"; ours stays
@@ -26,7 +26,10 @@ import threading
 _perceiver = [None]
 _last = [None]                  # the last observation object (the coordinate manager needs it, not a dict)
 _shutdown_registered = [False]
-OCR_BACKENDS = {"inline": "inline", "paddle": "inline", "process": "process", "subprocess": "process"}
+# Team 1's own names are "inprocess" and "process"; Team 1's Perceiver also reads NELLY_OCR_BACKEND and refuses
+# anything else, so "inprocess" is the value to put in .env. "inline" / "paddle" are accepted here only as aliases.
+OCR_BACKENDS = {"inprocess": "inline", "in-process": "inline", "inline": "inline", "paddle": "inline",
+                "process": "process", "subprocess": "process"}
 
 
 class TargetRejected(Exception):
@@ -53,10 +56,11 @@ def available() -> bool:
 
 
 def ocr_backend() -> str:
-    """"inline" or "process" from NELLY_OCR_BACKEND (default "inline"). Anything else is a configuration error."""
-    raw = os.getenv("NELLY_OCR_BACKEND", "inline").strip().lower() or "inline"
+    """"inline" (OCR in this process) or "process" (Team 1's worker) from NELLY_OCR_BACKEND; unset = in-process.
+    Accepts Team 1's names ("inprocess", "process"). Anything else is a configuration error."""
+    raw = os.getenv("NELLY_OCR_BACKEND", "inprocess").strip().lower() or "inprocess"
     if raw not in OCR_BACKENDS:
-        raise ValueError(f"NELLY_OCR_BACKEND must be 'inline' or 'process', not {raw!r}")
+        raise ValueError(f"NELLY_OCR_BACKEND must be 'inprocess' or 'process' (Team 1's names), not {raw!r}")
     return OCR_BACKENDS[raw]
 
 
