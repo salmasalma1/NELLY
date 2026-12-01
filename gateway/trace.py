@@ -171,6 +171,26 @@ def write_trace(state: dict, report: dict = None, out_dir: str = None, html: boo
             with open(base + ".html", "w", encoding="utf-8") as f:
                 f.write(make_html(trace))
             paths["html"] = base + ".html"
+        _copy_to_test_capture(state, report, trace.get("task_id"), paths)
         return paths
     except Exception as e:                                   # noqa: BLE001
         return {"error": f"{type(e).__name__}: {e}"}
+
+
+def _copy_to_test_capture(state: dict, report: dict, task_id, paths: dict) -> None:
+    """With NELLY_TEST_CAPTURE_DIR set: a full trace (screen text kept, credentials still scrubbed) and the viewer
+    page also go into the task's capture folder, next to its looks. Best effort."""
+    try:
+        from gateway import test_capture as tc                          # noqa: PLC0415
+        base = tc.capture_dir()
+        if not base:
+            return
+        d = tc._task_dir(base, task_id)
+        full = build_trace(state, report, full=True)
+        with open(os.path.join(d, "trace_full.json"), "w", encoding="utf-8") as f:
+            json.dump(full, f, ensure_ascii=False, indent=2, default=str)
+        if paths.get("html"):
+            import shutil
+            shutil.copyfile(paths["html"], os.path.join(d, "viewer.html"))
+    except Exception:                                                    # noqa: BLE001
+        pass
