@@ -127,8 +127,21 @@ def loads_lenient(text: str):
     try:
         return json.loads(text)
     except ValueError:
-        fixed = _KEEP_ESCAPE.sub(lambda m: m.group(1) or "\\\\", text)
-        return json.loads(fixed)
+        pass
+    fixed = _KEEP_ESCAPE.sub(lambda m: m.group(1) or "\\\\", text)
+    for candidate in (text, fixed):
+        # strict=False: a raw tab / line break inside a string (models put them in long texts) is accepted
+        try:
+            return json.loads(candidate, strict=False)
+        except ValueError:
+            pass
+        # one complete JSON value followed by extra words ("[...] Hope this helps") -> the value
+        try:
+            value, _end = json.JSONDecoder(strict=False).raw_decode(candidate.lstrip())
+            return value
+        except ValueError:
+            pass
+    return json.loads(fixed)                                 # raises ValueError as before
 
 
 def _json_span(text: str) -> str:
@@ -179,12 +192,14 @@ def chat_json(system: str, user: str, model: str = "qwen3-vl-plus", temperature:
             return loads_lenient(_json_span(text))
         except Exception as e:                               # noqa: BLE001
             if attempt == 2:
-                raise ValueError(f"unparseable model answer (after one re-ask): {text[:400]}") from e
+                raise ValueError(f"unparseable model answer (after one re-ask; {type(e).__name__}: "
+                                 f"{str(e)[:120]}): {text[:400]!r}") from e
         # ONE re-ask: a cut or badly quoted answer is usually fixed by asking again for plain JSON.
         messages = messages + [
             {"role": "assistant", "content": text[:2000]},
             {"role": "user", "content": "That was not valid JSON (it may have been cut off or had quotes inside a "
-                                        "string). Answer again with ONLY one complete JSON object, a very short "
+                                        "string). Answer again with ONLY one complete JSON value (the object or array "
+                                        "that was asked for), a very short "
                                         "\"why\" with no double quotes inside it, and Windows paths with doubled "
                                         "backslashes."}]
         text = chat_text(messages, model=model, temperature=temperature, **kw)
