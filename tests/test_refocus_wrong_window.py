@@ -35,6 +35,7 @@ def run(procs):
                 "output": {"dry_run": False}, "error": None, "screenshot_after_ref": None}
     A.desktop_adapter = types.SimpleNamespace(execute=execute, live_requested=lambda: False)
     A.HAS_ADAPTER = True
+    A.app_running = lambda app: True                               # Explorer is running (it always is on Windows)
     llm.available = lambda: True
     llm.chat_json = lambda s, u, **k: {"action": "click", "element_id": "e1", "why": "new"}
     return A.run_app_subgraph("File Explorer", "new folder", ["click New"], "t", flag="x", max_actions=1), calls
@@ -47,6 +48,6 @@ assert r["steps_done"] and "target_outside_window" not in str(r.get("error")), r
 
 # 2) never comes forward: focus_window each time, no click, stops after the bounded re-looks
 r, calls = run(["msedgewebview2.exe"])
-assert "click" not in calls and calls.count("focus_window") == 3, calls
+assert "click" not in calls and calls.count("focus_window") == A.reground_retries(), calls   # one focus per re-look
 assert r["status"] == "needs_regrounding" and "target_outside_window" in r["error"], r
 print("ok")

@@ -25,7 +25,7 @@ import os
 import time
 import llm
 from graph import control
-from graph.action_decider import decide_action, decide_next
+from graph.action_decider import decide_action, decide_next, foreign_window, app_running
 from graph.safety_port import (get_safety, classify, destructive_reason, proposal_hash, normalize_decision,
                                APPROVED, NEEDS_USER_APPROVAL)
 
@@ -307,6 +307,16 @@ def _observe(sub_result: dict, ctx: dict) -> bool:
     return True
 
 
+def _checked_reason(why: str) -> str:
+    """What may go back into the model's history after an unresolved decision. Reasons this code checked itself
+    (an element id that is not on screen, an unusable element, a refused key combination...) are kept; the
+    model's own free-text claim ("model says not doable here: ...") is replaced by a neutral note."""
+    why = str(why or "")
+    if why.startswith("model says not doable here"):
+        return "no action was chosen last time (that answer was not checked, do not rely on it)."
+    return f"that did not work ({why[:200]})."
+
+
 def _sig(decision: dict) -> tuple:
     p = decision["params"]
     return (decision["action"], (decision.get("element") or {}).get("id"),
@@ -336,6 +346,23 @@ def _run_loop(app, node, hints, task_id, screenshot, scenario, flag, max_actions
             ctx = perceive_screen(app, node, shot, scenario)
             if not _observe(sub_result, ctx):
                 return sub_result
+            other = foreign_window(app, ctx)
+            if other and app_running(app) is not False:
+                # Another program is in front and the app is running: bring the app forward and look again
+                # (bounded, no action used up). The other window's contents never reach the model.
+                if relooks < reground_retries():
+                    relooks += 1
+                    sub_result.setdefault("relooks", []).append("wrong_window")
+                    print(f"[worker] {other} is in front, not {app}: focusing {app} and looking again "
+                          f"({relooks}/{reground_retries()})")
+                    _bring_app_forward(app, task_id, sub_result, ctx)
+                    shot = screenshot
+                    continue
+                sub_result["status"] = "needs_regrounding"
+                sub_result["error"] = (f"target_outside_window: the screen was read from {other!r}, not {app!r} "
+                                       f"(looked again {relooks} time(s))")
+                sub_result["ungrounded_step"] = node
+                return sub_result
 
             decision = decide_next(app, node, flag, hints, history, ctx)
             decision["observation_id"] = ctx.get("screenshot_id")
@@ -344,8 +371,11 @@ def _run_loop(app, node, hints, task_id, screenshot, scenario, flag, max_actions
                 model_error = str(decision.get("why", "")).startswith("decider_error:")
                 if finds < find_retries() and not model_error:   # a model / provider error is not a vision problem
                     finds += 1
-                    history.append(f"(attempt {finds} failed: {decision['why']}. Look at the screen again and "
-                                   f"find another way to reach the goal, for example a keyboard shortcut.)")
+                    # The model's own excuse is NOT fed back: a wrong reason (or one copied from screen text)
+                    # would be repeated as a fact on every later look. Only checked facts go back.
+                    history.append(f"(attempt {finds}: {_checked_reason(decision['why'])} Look at the screen "
+                                   f"again and find another way to reach the goal, for example a keyboard "
+                                   f"shortcut, open_app or focus_window.)")
                     sub_result.setdefault("find_attempts", []).append(str(decision["why"])[:200])
                     print(f"[worker] could not find the target ({finds}/{find_retries()}): looking again")
                     shot = screenshot
