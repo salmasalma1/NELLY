@@ -1,8 +1,8 @@
 """
-Team 1 executor check: drives execution/team1_bridge.execute() with OUR request shape on THIS machine.
+The vision package executor check: drives execution/executor_bridge.execute() with OUR request shape on THIS machine.
 
-  python tools/team1_executor_check.py                  # dry run, all scenarios: prints what WOULD happen
-  python tools/team1_executor_check.py --step S2        # one scenario (S1..S7, cleanup, screenshot)
+  python tools/desktop_executor_check.py                  # dry run, all scenarios: prints what WOULD happen
+  python tools/desktop_executor_check.py --step S2        # one scenario (S1..S7, cleanup, screenshot)
   set NELLY_LIVE_INPUT=1  (Windows)                     # real input; EVERY step asks y/n first
 
 Scenarios
@@ -13,7 +13,7 @@ Scenarios
   S4 no application -> no_application      screenshot: save the whole screen to --out
 
 Vision cannot ground Notepad's empty text area today, so S2 / S3 / S6 build a REAL observation without the model:
-Team 1's window metadata (nelly_vision.capture / coordinates) and one `input` element whose box is Notepad's
+The vision package's window metadata (nelly_vision.capture / coordinates) and one `input` element whose box is Notepad's
 edit control rectangle (Win32 GetWindowRect). CoordinateManager.resolve_target_point and the focus guard then run
 for real. The script remembers the Notepad it opened (state.json in --out) and never touches other windows.
 Stop any time: Ctrl+C, or move the mouse into a screen corner (pyautogui fail-safe).
@@ -30,10 +30,10 @@ from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("NELLY_PERSIST", "0")
-from execution import team1_bridge as B                                  # noqa: E402
+from execution import executor_bridge as B                                  # noqa: E402
 
 TEXT = "hello Lumi"
-STALE_EXTRA_S = 30          # S6: this much older than the larger of Team 1's 15 s and NELLY_MAX_OBS_AGE
+STALE_EXTRA_S = 30          # S6: this much older than the larger of the vision package's 15 s and NELLY_MAX_OBS_AGE
 WM_GETTEXT, WM_GETTEXTLENGTH, WM_CLOSE = 0x000D, 0x000E, 0x0010
 live = B.live_requested()
 
@@ -98,12 +98,12 @@ def _foreground():
 
 # ------------------------------------------------------------------ observation without the model
 def window_info(hwnd):
-    """Team 1's WindowInfo: from capture.foreground_window() when this window is in front, else the same fields."""
+    """The vision package's WindowInfo: from capture.foreground_window() when this window is in front, else the same fields."""
     import psutil
     import win32gui
     import win32process
     from contracts import WindowInfo
-    from nelly_vision.capture import _monitor_dpi_scale, foreground_window   # same helpers Team 1 uses
+    from nelly_vision.capture import _monitor_dpi_scale, foreground_window   # same helpers the vision package uses
     from nelly_vision.coordinates import get_window_bounds
     fw = foreground_window()
     if fw and fw.hwnd == hwnd:
@@ -139,12 +139,12 @@ def build_observation(hwnd, age_s=0.0):
                             description="Notepad edit area (Win32 rectangle, no model)")],
         screen=ScreenInfo(w=w, h=h, left=l, top=t, frame="window", dpi_scale=win.dpi_scale or 1.0),
         window=win, perception=PerceptionMeta(detector="none (Win32 rectangle)"),
-        warnings=["built by tools/team1_executor_check.py from Win32 rectangles; no vision model"])
+        warnings=["built by tools/desktop_executor_check.py from Win32 rectangles; no vision model"])
     return obs.model_dump(mode="json")
 
 
 def preview_point(obs):
-    """What Team 1's CoordinateManager would do with this observation (read-only, nothing moves)."""
+    """What the vision package's CoordinateManager would do with this observation (read-only, nothing moves)."""
     from contracts import ScreenObservation
     from nelly_vision.coordinates import CoordinateManager, TargetRejected
     try:
@@ -156,7 +156,7 @@ def preview_point(obs):
 
 # ------------------------------------------------------------------ requests, receipts, prompts
 def request(action, app, params=None, target=None, obs=None):
-    r = {"action_id": f"chk-{uuid.uuid4().hex[:8]}", "task_id": "team1-executor-check", "action_type": action,
+    r = {"action_id": f"chk-{uuid.uuid4().hex[:8]}", "task_id": "desktop-executor-check", "action_type": action,
          "application": app, "parameters": params or {}, "target_element_id": target}
     if obs is not None:                     # the bridge takes the observation from the request when it is given
         r["observation"], r["observation_id"] = obs, obs["screenshot_id"]
@@ -170,7 +170,7 @@ def show(req, res):
     print(f"            action_id={res['action_id']}  same as request: {res['action_id'] == req['action_id']}")
     if res.get("error"):
         print(f"            error: {res['error']}")
-    keep = {k: ev[k] for k in ("mode", "team1_status", "tool", "screen_point", "call_id_matches") if k in ev}
+    keep = {k: ev[k] for k in ("mode", "executor_status", "tool", "screen_point", "call_id_matches") if k in ev}
     print(f"            evidence: {keep}")
     return res
 
@@ -195,7 +195,7 @@ def verdict(expected, ok, note=""):
 
 
 def with_one_refocus(make_req):
-    """Team 1 brings the app forward, then refuses a pointer action read from another window (focus_changed).
+    """The vision package brings the app forward, then refuses a pointer action read from another window (focus_changed).
     Like the worker's re-look, build a fresh observation once and try again (bounded: one retry)."""
     req = make_req()
     res = run(req)
@@ -254,7 +254,7 @@ def s2(st, out):
         obs = build_observation(hwnd)
         print(f"   target window: {obs['window']['process']} hwnd={hwnd} bounds={obs['window']['bounds']}")
         print(f"   element e1 (input) bbox_norm={[round(v, 3) for v in obs['elements'][0]['bbox_norm']]}")
-        print(f"   Team 1 coordinate manager now: {preview_point(obs)}")
+        print(f"   the vision package coordinate manager now: {preview_point(obs)}")
         if live:
             print(f"   WILL: bring that Notepad to the front, click the point, then paste {TEXT!r} (your clipboard"
                   " text is borrowed and put back; if it holds an image or files, it types key by key instead)")
@@ -326,19 +326,19 @@ def s5(st, out):
         return verdict("refused", False, "skipped by the user")
     res = run(request("type", "Windows Terminal", {"text": "dir"}))
     return verdict("blocked (unknown_app: a terminal is not a known app; the protected-process list is the second"
-                   " guard, covered by tests/test_team1_bridge.py)", res.get("reject_code") == "unknown_app")
+                   " guard, covered by tests/test_executor_bridge.py)", res.get("reject_code") == "unknown_app")
 
 
 def s6(st, out):
     max_age = max(15.0, float(os.getenv("NELLY_MAX_OBS_AGE", "15")))
     age = max_age + STALE_EXTRA_S
-    print(f"S6 stale: observation {age:.0f} s old (Team 1's executor checks 15 s; NELLY_MAX_OBS_AGE={max_age:.0f})")
+    print(f"S6 stale: observation {age:.0f} s old (the desktop executor checks 15 s; NELLY_MAX_OBS_AGE={max_age:.0f})")
     hwnd = _target(st)
     if live and not hwnd:
         print("   STOP: no test Notepad (run S1 first)")
         return verdict("stale", False, "not run")
     if hwnd:
-        print(f"   Team 1 coordinate manager now: {preview_point(build_observation(hwnd, age))}")
+        print(f"   the vision package coordinate manager now: {preview_point(build_observation(hwnd, age))}")
     if not ask("Ask to type into Notepad with that old observation?"):
         return verdict("stale", False, "skipped by the user")
     if hwnd:
@@ -398,14 +398,14 @@ def main():
     global live
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--step", default="all", help="S1..S7, cleanup, screenshot, or all (S1..S7)")
-    ap.add_argument("--out", default=os.path.join(os.getenv("TEMP", "."), "team1_executor_check"))
+    ap.add_argument("--out", default=os.path.join(os.getenv("TEMP", "."), "desktop_executor_check"))
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     from nelly_vision.capture import set_dpi_awareness
-    set_dpi_awareness()                                     # before any window call (Team 1 rule)
+    set_dpi_awareness()                                     # before any window call (the vision package rule)
     live = B.live_requested()
     print(f"MODE: {'LIVE (real input; each step asks y/n)' if live else 'DRY RUN (nothing is clicked or typed)'}"
-          f"  executor: Team 1 via execution/team1_bridge.py  policy mode: {os.getenv('NELLY_POLICY_MODE', 'standard')}")
+          f"  executor: the vision package via execution/executor_bridge.py  policy mode: {os.getenv('NELLY_POLICY_MODE', 'standard')}")
     print("Note: this script calls the bridge directly; the safety gate is not in this path, the y/n is.")
     print(f"in front now: {_foreground()[0]}\n")
     st = State(a.out)

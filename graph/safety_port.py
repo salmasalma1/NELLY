@@ -2,11 +2,11 @@
 Safety port: the ONLY door between a worker and the machine.
 
 The worker builds one frozen request, calls `get_safety().check(request)` and acts only on
-decision == "approved". Team 3's real Dispatcher plugs in here without touching the worker:
+decision == "approved". The real safety Dispatcher plugs in here without touching the worker:
 
     NELLY_SAFETY_MODULE=<importable.module>   must expose  check(request: dict) -> dict
 
-Vocabulary = Team 3's frozen SafetyDecision schema (schemas/safety/02_SafetyDecision.schema.json):
+Vocabulary = the safety module's frozen SafetyDecision schema (schemas/safety/02_SafetyDecision.schema.json):
 
     approved | rejected | needs_user_approval | blocked
 
@@ -22,7 +22,7 @@ Patterns taken from Hermes Agent's approval layer (see specs notes):
   * a short always-ask list that no scope or mode can bypass
   * the resolved policy mode is written into every decision
 
-Until Team 3 delivers, MockSafety approves low-risk actions and asks for the always-ask list.
+Until the safety module is delivered, MockSafety approves low-risk actions and asks for the always-ask list.
 Every decision it makes carries mock=True so nobody mistakes it for the real thing.
 """
 import hashlib
@@ -158,7 +158,7 @@ class MockSafety:
 
 
 class _ModuleSafety:
-    """Team 3's module. A crash or a nonsense answer is a BLOCK, never an approval."""
+    """The safety module. A crash or a nonsense answer is a BLOCK, never an approval."""
 
     def __init__(self, mod):
         self.mod, self.name = mod, getattr(mod, "__name__", "external")

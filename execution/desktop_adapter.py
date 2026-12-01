@@ -1,12 +1,12 @@
 """
-INTERIM executor. Replaces nothing: it stands in until Team 1 delivers theirs.
+INTERIM executor. Replaces nothing: it stands in until the desktop executor becomes the default.
 
     execute(request: dict) -> dict      # request = 03_ExecutionRequest, result = 04_ExecutionResult
 
 Rules this file keeps (the worker and Safety rely on them):
   * it is LABELLED interim: strategy_used = "interim_pyautogui"
   * it never judges success: verification_status is always "not_verified" (Verify decides, from a new screenshot)
-  * it NEVER computes pixels from a box. The click point comes from Team 1's coordinate manager through
+  * it NEVER computes pixels from a box. The click point comes from the vision package's coordinate manager through
     vision.vision_adapter.resolve_point(); if that is not wired or refuses (stale, window moved...), nothing is clicked
   * only click / double_click / type / press / scroll / open_app / focus_window are implemented. open_app starts ONLY
     the programs in OPENABLE, by name. focus_window brings an EXISTING window of the step's app to the front (found
@@ -65,7 +65,7 @@ def _result(req, status, t0, error=None, **output):
 
 
 def _point(req):
-    """Click point from Team 1's coordinate manager. Returns ((x, y), None) or (None, (code, text))."""
+    """Click point from the vision package's coordinate manager. Returns ((x, y), None) or (None, (code, text))."""
     from vision import vision_adapter                      # noqa: PLC0415
     params = req.get("parameters") or {}
     try:

@@ -1,4 +1,4 @@
-"""Target guard hardening (adapted from Team 1): malformed boxes and bounds are refused in live runs, the window's
+"""Target guard hardening (adapted from the vision package): malformed boxes and bounds are refused in live runs, the window's
 right/bottom edges are exclusive, process names with a folder are understood, planner aliases map to apps."""
 import sys
 sys.path.insert(0, ".")

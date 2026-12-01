@@ -1,12 +1,12 @@
-# Changes to the Team 1 executor (made by Team 2)
+# Changes to the desktop executor (made by the orchestrator)
 
-`execution/team1/executor_desktop.py` and `executor_dryrun.py` are adapted from the Team 1 executor, with Team 1's permission. Every edit is marked in the code with `# CHANGED(team2): <why>`, so it can be found with:
+`execution/desktop/executor_desktop.py` and `executor_dryrun.py` are adapted from the vision and execution code, with its authors' permission. Every edit is marked in the code with `# CHANGED(orchestrator): <why>`, so it can be found with:
 
 ```
-grep -n "CHANGED(team2)" execution/team1/*.py
+grep -n "CHANGED(orchestrator)" execution/desktop/*.py
 ```
 
-The first commit on the branch (`execution/team1: add Team 1 desktop and dry-run executors, unmodified`) holds the files exactly as received, so `git diff <that commit> -- execution/team1/` shows every change. Line numbers below refer to the adapted files.
+The first commit on the branch (the one that added the desktop and dry-run executors unmodified) holds the files exactly as received, so `git diff <that commit> -- execution/desktop/` shows every change. Line numbers below refer to the adapted files.
 
 ## executor_desktop.py
 
@@ -14,9 +14,9 @@ The first commit on the branch (`execution/team1: add Team 1 desktop and dry-run
 |---|---|---|
 | 1 | Header comment | Marks the file as adapted, with permission. |
 | 14 | `import os` | Needed to read `NELLY_LIVE_INPUT` / `NELLY_DRY_RUN`. |
-| 19 | `from .. import apps` → `from . import apps` | Delegator has no parent `apps` package; uses the local shim `execution/team1/apps.py`. |
-| 20 | `from ..contracts import …` → `from contracts import …` | Uses Team 1's installed `contracts` package (on the path through the `.pth` file). The shim is deliberately not called `contracts`, so it can't shadow yours. |
-| 21 | `from ..vision_path import …` → `from .vision_path import …` | Local shim; a no-op, because Team 1's package is already importable. |
+| 19 | `from .. import apps` → `from . import apps` | Delegator has no parent `apps` package; uses the local shim `execution/desktop/apps.py`. |
+| 20 | `from ..contracts import …` → `from contracts import …` | Uses the installed `contracts` package (on the path through the `.pth` file). The shim is deliberately not called `contracts`, so it can't shadow yours. |
+| 21 | `from ..vision_path import …` → `from .vision_path import …` | Local shim; a no-op, because the vision package is already importable. |
 | 26 | `FOCUS_CODES = ("focus_guard", "focus_changed")` | These are reported as `wrong_window`, our reject code (see line 105). |
 | 29–31 | `live_requested()` | Real input only when `NELLY_LIVE_INPUT=1` and `NELLY_DRY_RUN` is not set (same rule as our interim executor). |
 | 59–62 | `fake_backends_live` argument, `self._fakes_live` | Test-only opt-in: lets tests run the input logic on **injected fake** window and input backends without `NELLY_LIVE_INPUT`. It is ignored unless both backends are injected, so the real backends always need `NELLY_LIVE_INPUT=1`. |
@@ -40,19 +40,19 @@ The first commit on the branch (`execution/team1: add Team 1 desktop and dry-run
 | Line(s) | Change | Why |
 |---|---|---|
 | 1 | Header comment | Marks the file as adapted, with permission. |
-| 8 | `from ..contracts import …` → `from contracts import …` | Team 1's installed `contracts` package. |
+| 8 | `from ..contracts import …` → `from contracts import …` | The installed `contracts` package. |
 | 9 | `from . import apps` | Needed for the refusals below. |
 | 30–40 | Refuse `no_application` / `unknown_app` for every tool except `open_app` and `wait` | A dry run shows the same refusals as a live run, so tests catch them without real input. |
 
-## New files (Team 2, not from Team 1)
+## New files (the orchestrator, not from the desktop executor)
 
-- `execution/team1/apps.py`: shim for your `apps` module:
+- `execution/desktop/apps.py`: shim for your `apps` module:
   - `app_key`, `processes_for`, `LAUNCH`, `LAUNCH_ARGS`, `PROCESSES`, and one editable `PROTECTED_PROCESSES` set.
   - `LAUNCH` holds only notepad, explorer and calculator (the same as our interim executor).
   - On Windows 10, the Calculator window belongs to `applicationframehost.exe`, which is not listed, so input to Calculator is refused there.
-- `execution/team1/vision_path.py`: `ensure_vision_on_path()` returns None.
-- `execution/team1/__init__.py`: package marker.
-- `execution/team1_bridge.py` (outside this folder): translates our request and result format to your `ToolCall` / `ActionResult`. It also builds the live executor with `CoordinateManager(max_age_s=NELLY_MAX_OBS_AGE)` (your own parameter; your 15 s default when unset; your rule is unchanged), and refuses a target outside the named app's window before calling you (`target_outside_window`).
+- `execution/desktop/vision_path.py`: `ensure_vision_on_path()` returns None.
+- `execution/desktop/__init__.py`: package marker.
+- `execution/executor_bridge.py` (outside this folder): translates our request and result format to your `ToolCall` / `ActionResult`. It also builds the live executor with `CoordinateManager(max_age_s=NELLY_MAX_OBS_AGE)` (your own parameter; your 15 s default when unset; your rule is unchanged), and refuses a target outside the named app's window before calling you (`target_outside_window`).
 
 ## Not changed
 

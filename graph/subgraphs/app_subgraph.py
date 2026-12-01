@@ -1,8 +1,8 @@
 """
 Generic App Sub-Graph — Hamlet Worker
 Reusable for any app. Delegated by Main.
-Calls Team 1 vision through vision.vision_adapter when it is installed; otherwise a loudly labelled
-FAKE screen. Both go through vision.adapter so the worker sees ONE shape (Team 1's ScreenObservation 0.3).
+Calls the vision package through vision.vision_adapter when it is installed; otherwise a loudly labelled
+FAKE screen. Both go through vision.adapter so the worker sees ONE shape (the vision package's ScreenObservation 0.3).
 """
 from typing import TypedDict, Optional
 import os
@@ -29,11 +29,11 @@ from graph.action_decider import decide_action, decide_next
 from graph.safety_port import (get_safety, classify, destructive_reason, proposal_hash, normalize_decision,
                                APPROVED, NEEDS_USER_APPROVAL)
 
-# Opt-in: NELLY_EXECUTOR=team1 runs Team 1's executor through execution/team1_bridge.py (same execute() and
+# Opt-in: NELLY_EXECUTOR=desktop runs the desktop executor through execution/executor_bridge.py (same execute() and
 # live_requested() as desktop_adapter). Default: our interim executor, execution/desktop_adapter.py; the default
-# never imports execution.team1 or the bridge. Without Team 1's vision package, require() stops with a clear message.
-if HAS_ADAPTER and os.getenv("NELLY_EXECUTOR", "").strip().lower() == "team1":
-    from execution import team1_bridge as desktop_adapter
+# never imports execution.desktop or the bridge. Without the vision package, require() stops with a clear message.
+if HAS_ADAPTER and os.getenv("NELLY_EXECUTOR", "").strip().lower() in ("desktop", "team1"):   # "team1" = old name
+    from execution import executor_bridge as desktop_adapter
     desktop_adapter.require()
 
 
@@ -49,7 +49,7 @@ class AppSubState(TypedDict, total=False):
     error: Optional[str]
 
 
-# ---- Vision (Team 1) ----
+# ---- Vision (nelly_vision) ----
 def perceive_screen(app: str, target: str, screenshot=None, scenario: str = None) -> dict:
     """
     Unified entry -> normalized screen context (quality gated).
@@ -65,7 +65,7 @@ def perceive_screen(app: str, target: str, screenshot=None, scenario: str = None
         if live:
             ctx["warnings"].append("fake vision with a live executor: refusing to act (unset NELLY_LIVE_INPUT)")
         return ctx
-    # F5: a live run always looks at the LIVE screen. A screenshot file has no window or monitor, so Team 1's
+    # F5: a live run always looks at the LIVE screen. A screenshot file has no window or monitor, so the vision package's
     # window / DPI checks cannot run on it; files are for dry runs, tests and replays only.
     ignored = None
     if screenshot is not None and HAS_ADAPTER and getattr(desktop_adapter, "live_requested", lambda: False)():
@@ -82,7 +82,7 @@ def perceive_screen(app: str, target: str, screenshot=None, scenario: str = None
     if ignored is not None:
         ctx["warnings"].append(f"live run: screenshot file ignored ({os.path.basename(str(ignored))}), "
                                "live screen captured instead")
-    # F3: Team 1's GroundingResult for this target (the decider prefers it to our own word matching)
+    # F3: the vision package's GroundingResult for this target (the decider prefers it to our own word matching)
     ctx["grounding"] = getattr(vision_adapter, "last_grounding", lambda: None)()
     if not ok:
         print(f"[Vision] contract violation: {errs[:3]}")
@@ -144,7 +144,7 @@ def _act(req: dict) -> dict:
 
 
 # Refusals that mean "the picture no longer matches the screen": the worker reports needs_regrounding (Verify then
-# escalates to the user) instead of failed. wrong_window: Team 1's focus guard (another window is in front).
+# escalates to the user) instead of failed. wrong_window: the desktop executor's focus guard (another window is in front).
 REGROUND_CODES = ("stale", "window_moved", "window_resized", "window_gone", "window_minimized", "off_window",
                   "stale_target", "wrong_window")
 
@@ -268,7 +268,7 @@ def _perform(decision: dict, app: str, task_id: str, safety, sub_result: dict, c
         _note_dry_run()
     elif exec_result.get("status") in ("failed", "blocked", "cancelled"):
         code = (exec_result.get("output") or {}).get("reject_code")
-        # Team 1 refused the click because the picture is out of date: look again, do not call it a failure
+        # The vision package refused the click because the picture is out of date: look again, do not call it a failure
         sub_result["status"] = ("cancelled" if exec_result.get("status") == "cancelled"
                                 else "needs_regrounding" if code in REGROUND_CODES else "failed")
         if sub_result["status"] == "needs_regrounding":
@@ -283,7 +283,7 @@ def _perform(decision: dict, app: str, task_id: str, safety, sub_result: dict, c
                       "duration_ms": exec_result.get("duration_ms"),
                       "action_id": exec_result.get("action_id")},
         "target": {"element_id": element.get("id"), "type": element.get("type"),
-                   "bbox_norm": element.get("bbox_norm"),            # Team 1: [x1, y1, x2, y2], 0..1
+                   "bbox_norm": element.get("bbox_norm"),            # The vision package: [x1, y1, x2, y2], 0..1
                    "clickable": element.get("clickable"),
                    "confidence": element.get("confidence")},
         "decision": {"decider": decision["decider"], "why": decision["why"]},

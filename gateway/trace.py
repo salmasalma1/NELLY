@@ -27,7 +27,7 @@ _SECRET = re.compile(
 
 
 def _scrub_secrets(value):
-    """Credential-shaped values are removed in every mode, even from a NELLY_TRACE_FULL=1 trace (from Team 1)."""
+    """Credential-shaped values are removed in every mode, even from a NELLY_TRACE_FULL=1 trace (adapted from the vision and execution code)."""
     if isinstance(value, dict):
         return {k: ("[credential redacted]" if _SECRET_KEY.search(str(k)) else _scrub_secrets(v))
                 for k, v in value.items()}

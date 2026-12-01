@@ -1,5 +1,5 @@
 import os as _o0; _o0.environ.setdefault("NELLY_DRY_RUN", "1")  # tests never move the real mouse
-"""Warm-up: Team 1's models are loaded once, in the background, from a blank picture. It never looks at the screen,
+"""Warm-up: the vision package's models are loaded once, in the background, from a blank picture. It never looks at the screen,
 never stores an observation (so no click point can come from it), never breaks a task, and can be switched off.
 Fakes only: no capture, no OCR, no input."""
 import os

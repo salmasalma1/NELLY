@@ -1,8 +1,8 @@
-"""Delegator WITHOUT Team 1's vision package (contracts, nelly_vision). Needs no vision package itself.
+"""Delegator WITHOUT the vision package (contracts, nelly_vision). Needs no vision package itself.
 
-- the default executor (execution/desktop_adapter.py) works and never imports execution.team1 or the bridge;
-- the bridge returns a clear failure, and NELLY_EXECUTOR=team1 stops with a clear message (no traceback);
-- tests/test_team1_bridge.py reports SKIP, and tests/run_all.py counts SKIP apart from PASS and FAIL.
+- the default executor (execution/desktop_adapter.py) works and never imports execution.desktop or the bridge;
+- the bridge returns a clear failure, and NELLY_EXECUTOR=desktop stops with a clear message (no traceback);
+- tests/test_executor_bridge.py reports SKIP, and tests/run_all.py counts SKIP apart from PASS and FAIL.
 Dry run only: NELLY_LIVE_INPUT is removed, pyautogui is never loaded, nothing is clicked or typed.
 """
 import importlib.util
@@ -18,11 +18,13 @@ sys.modules["contracts"] = None          # any import of these now raises Import
 sys.modules["nelly_vision"] = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BLOCKER = os.path.join(HERE, "no_team1")
-MSG = "NELLY_EXECUTOR=team1 needs Team 1's vision package (contracts, nelly_vision) installed"
-team1_loaded = lambda: sorted(m for m in sys.modules if m.startswith("execution.team1"))   # noqa: E731
+BLOCKER = os.path.join(HERE, "no_vision")
+MSG = "NELLY_EXECUTOR=desktop needs the vision package (contracts, nelly_vision) installed"
+desktop_loaded = lambda: sorted(m for m in sys.modules                                      # noqa: E731
+                                if m in ("execution.desktop", "execution.executor_bridge")
+                                or m.startswith("execution.desktop."))
 
-# 1) default path: the worker imports and runs our interim executor, and execution.team1* is never imported
+# 1) default path: the worker imports and runs our interim executor, and execution.desktop* is never imported
 import graph.subgraphs.app_subgraph as A                           # noqa: E402
 from execution import desktop_adapter as X                         # noqa: E402
 X._load_pyautogui = lambda: None                                   # belt and braces: no pyautogui at all
@@ -31,22 +33,22 @@ req = {"action_id": "a1", "task_id": "t1", "action_type": "press", "parameters":
        "application": "Notepad", "target_element_id": None}
 r = A._act(req)
 assert r["status"] == "success" and r["output"]["dry_run"] is True and r["action_id"] == "a1", r
-assert team1_loaded() == [], team1_loaded()
+assert desktop_loaded() == [], desktop_loaded()
 
-# 2) the bridge (if someone calls it anyway): clear failure, no traceback, still nothing from execution.team1
-from execution import team1_bridge as B                            # noqa: E402
+# 2) the bridge (if someone calls it anyway): clear failure, no traceback, still nothing from execution.desktop
+from execution import executor_bridge as B                            # noqa: E402
 assert B.available() is False
 r = B.execute({**req, "action_id": "a2"})
-assert r["status"] == "failed" and r["reject_code"] == "team1_unavailable" and r["error"] == MSG, r
-assert r["action_id"] == "a2" and r["output"]["reject_code"] == "team1_unavailable", r
+assert r["status"] == "failed" and r["reject_code"] == "executor_unavailable" and r["error"] == MSG, r
+assert r["action_id"] == "a2" and r["output"]["reject_code"] == "executor_unavailable", r
 try:
     B.require()
     raise AssertionError("require() did not stop")
-except B.Team1Unavailable as e:
+except B.DesktopExecutorUnavailable as e:
     assert str(e) == MSG, e
-assert team1_loaded() == ["execution.team1_bridge"], team1_loaded()   # the bridge only, never execution.team1.*
+assert desktop_loaded() == ["execution.executor_bridge"], desktop_loaded()   # the bridge only, never execution.desktop.*
 
-# 3) in a fresh process with Team 1 blocked (tests/no_team1): the switch stops with the message, the default works
+# 3) in a fresh process with the vision package blocked (tests/no_vision): the switch stops with the message, the default works
 env = {k: v for k, v in os.environ.items() if k not in ("NELLY_LIVE_INPUT", "NELLY_EXECUTOR")}
 env["PYTHONPATH"] = os.pathsep.join(p for p in (BLOCKER, env.get("PYTHONPATH")) if p)
 def py(code, **extra):
@@ -57,18 +59,19 @@ def py(code, **extra):
     return subprocess.run([sys.executable, "-c", bootstrap + code], env={**env, **extra},
                           capture_output=True, text=True)
 p = py("import contracts")
-assert p.returncode != 0 and "blocked by tests/no_team1" in p.stderr, p.stderr
-p = py("import graph.subgraphs.app_subgraph", NELLY_EXECUTOR="team1")
+assert p.returncode != 0 and "blocked by tests/no_vision" in p.stderr, p.stderr
+p = py("import graph.subgraphs.app_subgraph", NELLY_EXECUTOR="desktop")
 assert p.returncode == 1 and p.stderr.strip() == MSG, (p.returncode, p.stderr)
 assert "Traceback" not in p.stderr, p.stderr
 p = py("import sys, graph.subgraphs.app_subgraph as a; "
-       "print(a.desktop_adapter.__name__, [m for m in sys.modules if m.startswith('execution.team1')])")
+       "print(a.desktop_adapter.__name__, [m for m in sys.modules if m.startswith('execution.desktop.') "
+       "or m in ('execution.desktop', 'execution.executor_bridge')])")
 assert p.returncode == 0 and p.stdout.strip() == "execution.desktop_adapter []", p.stdout + p.stderr
 
-# 4) the bridge test reports SKIP (exit 0) when Team 1 is not installed
-p = subprocess.run([sys.executable, os.path.join(HERE, "test_team1_bridge.py")], env=env, capture_output=True, text=True)
+# 4) the bridge test reports SKIP (exit 0) when the vision package is not installed
+p = subprocess.run([sys.executable, os.path.join(HERE, "test_executor_bridge.py")], env=env, capture_output=True, text=True)
 last = p.stdout.strip().splitlines()[-1] if p.stdout.strip() else ""
-assert p.returncode == 0 and last == "SKIP test_team1_bridge.py: Team 1 vision package (contracts) is not installed", \
+assert p.returncode == 0 and last == "SKIP test_executor_bridge.py: the vision package (contracts) is not installed", \
     (p.returncode, p.stdout, p.stderr)
 
 # 5) run_all counts SKIP as its own outcome
@@ -81,4 +84,4 @@ assert RA.classify(0, "ok") == "pass" and RA.classify(0, "ok parse_json") == "pa
 assert RA.classify(1, "SKIP test_x.py: reason") == "fail"           # a SKIP line with a non-zero exit is a failure
 assert RA.classify(0, "") == "fail" and RA.classify(0, "done") == "fail"
 
-print("test_team1_missing OK")
+print("test_vision_missing OK")

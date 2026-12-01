@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:nelly:contracts:02_safetydecision",
   "title": "NELLY SafetyDecision",
-  "description": "Safety decision returned by Team 3.",
+  "description": "Safety decision returned by the safety module.",
   "type": "object",
   "required": [
     "action_id",

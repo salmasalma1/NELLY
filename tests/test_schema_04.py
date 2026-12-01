@@ -1,4 +1,4 @@
-"""Team 1's ScreenObservation 0.4 is accepted next to 0.3; its extra optional fields change nothing we rely on."""
+"""The vision package's ScreenObservation 0.4 is accepted next to 0.3; its extra optional fields change nothing we rely on."""
 import sys
 sys.path.insert(0, ".")
 from vision.validate import supported_version, validate_observation   # noqa: E402

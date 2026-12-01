@@ -4,9 +4,9 @@
 
 Each script fakes the model (llm.chat_json) and drives the REAL nodes and routing functions.
 
-A script that cannot run on this machine (for example: Team 1's vision package is not installed) prints a last
+A script that cannot run on this machine (for example: the vision package is not installed) prints a last
 line starting with "SKIP" and exits 0. It is counted as skipped, shown in the summary, and does not fail the run.
-To check a machine without the vision package, run: python tests/run_without_team1.py
+To check a machine without the vision package, run: python tests/run_without_vision.py
 """
 import os, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))

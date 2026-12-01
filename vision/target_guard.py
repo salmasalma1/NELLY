@@ -4,10 +4,10 @@ Target guard: a pointer target must lie inside the window of the application the
     check_target(element, observation, app, live) -> (ok, reason)
 
 `observation` is a ScreenObservation dict or the worker's context: it needs `window` (process, bounds) and
-`screen` (w, h, left, top), exactly as Team 1 names them. A refusal reason always starts with
-"target_outside_window". Used by the worker (before Safety and the executor) and by the Team 1 bridge.
+`screen` (w, h, left, top), exactly as the vision package names them. A refusal reason always starts with
+"target_outside_window". Used by the worker (before Safety and the executor) and by the executor bridge.
 
-Why: grounding can pick an element of ANOTHER window on the screen (the capture is the whole monitor), and Team 1's
+Why: grounding can pick an element of ANOTHER window on the screen (the capture is the whole monitor), and the vision package's
 CoordinateManager accepts points outside the observed window, so the click would land in a different app.
 """
 import math
@@ -93,7 +93,7 @@ def check_target(element: Optional[dict], observation: Optional[dict], app: Opti
     """(True, None) when the target may be used; (False, "target_outside_window: ...") when it may not.
     Live runs must PROVE the target is inside the app's window; a dry run on a fake / file screen without
     window bounds is allowed (nothing can be clicked). No pointer target (keyboard actions, open_app) -> allowed.
-    The window's right and bottom edges are exclusive, as in Team 1's CoordinateManager."""
+    The window's right and bottom edges are exclusive, as in the vision package's CoordinateManager."""
     if not element:
         return True, None
     if not isinstance(element, dict):

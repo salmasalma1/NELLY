@@ -1,22 +1,22 @@
 import os as _o0; _o0.environ.setdefault("NELLY_DRY_RUN", "1")  # tests never move the real mouse
-"""F7: Team 1's executor reports a refusal code once ("stale: ...", not "stale: stale: ..."), and the bridge gives
-Team 1's CoordinateManager the age limit from NELLY_MAX_OBS_AGE (its own parameter, max_age_s). Fake window and
-input backends only; nothing is clicked. Needs Team 1's vision package; reports SKIP without it."""
+"""F7: the desktop executor reports a refusal code once ("stale: ...", not "stale: stale: ..."), and the bridge gives
+The vision package's CoordinateManager the age limit from NELLY_MAX_OBS_AGE (its own parameter, max_age_s). Fake window and
+input backends only; nothing is clicked. Needs the vision package; reports SKIP without it."""
 import importlib.util
 import os
 import sys
 import threading
 
-from team1_probe import available as _team1_available
-if not _team1_available():
-    print("SKIP test_team1_stale_age.py: Team 1 vision package (contracts) is not installed")
+from vision_probe import available as _vision_available
+if not _vision_available():
+    print("SKIP test_vision_stale_age.py: the vision package (contracts) is not installed")
     sys.exit(0)
 
 sys.path.insert(0, ".")
 os.environ.pop("NELLY_LIVE_INPUT", None)
-from contracts import ScreenObservation, ToolCall                    # noqa: E402  (Team 1)
-import execution.team1.executor_desktop as D                        # noqa: E402
-from execution import team1_bridge as B                             # noqa: E402
+from contracts import ScreenObservation, ToolCall                    # noqa: E402  (the vision package)
+import execution.desktop.executor_desktop as D                        # noqa: E402
+from execution import executor_bridge as B                             # noqa: E402
 
 
 class Win:
@@ -52,7 +52,7 @@ class Inp:
         pass
 
 
-class Rejected(Exception):                                          # shaped like Team 1's TargetRejected
+class Rejected(Exception):                                          # shaped like the vision package's TargetRejected
     def __init__(self, code, message):
         super().__init__(f"{code}: {message}")
         self.code = code
@@ -74,9 +74,9 @@ assert res.status == "blocked", res
 assert res.error == "stale: observation is 20.0 s old (max 15.0 s): re-perceive", res.error   # the code once
 assert Inp.events == [], Inp.events
 
-# the bridge passes NELLY_MAX_OBS_AGE to Team 1's CoordinateManager (max_age_s)
+# the bridge passes NELLY_MAX_OBS_AGE to the vision package's CoordinateManager (max_age_s)
 os.environ.pop("NELLY_MAX_OBS_AGE", None)
-assert B._coords().max_age_s == 15.0                               # Team 1's own default when unset
+assert B._coords().max_age_s == 15.0                               # The vision package's own default when unset
 os.environ["NELLY_MAX_OBS_AGE"] = "120"
 assert B._coords().max_age_s == 120.0
 seen = {}
@@ -98,4 +98,4 @@ finally:
     B._executors.pop("desktop", None)
     os.environ.pop("NELLY_MAX_OBS_AGE")
 
-print("test_team1_stale_age OK")
+print("test_vision_stale_age OK")

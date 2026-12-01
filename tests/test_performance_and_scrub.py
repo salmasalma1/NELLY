@@ -1,4 +1,4 @@
-"""Per-task timings (from Team 1) hold no text, and run traces scrub credential-shaped values in every mode."""
+"""Per-task timings (adapted from the vision and execution code) hold no text, and run traces scrub credential-shaped values in every mode."""
 import json
 import sys
 sys.path.insert(0, ".")

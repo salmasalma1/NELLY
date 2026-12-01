@@ -11,28 +11,28 @@ Secrets (API keys) belong in `.env`, which is never committed. Never paste their
 | `NELLY_DRY_RUN` | `1` = force a dry run, even if `NELLY_LIVE_INPUT=1` (tests set it). |
 | `NELLY_POLICY_MODE` | `standard` (ask only for the always-ask list) or `strict` (also ask for anything above low risk). [standard] |
 | `NELLY_APP_ALLOWLIST` | Comma list of apps that need no approval. [the Safety schema's apps] |
-| `NELLY_SAFETY_MODULE` | Importable module with `check(request)`: Team 3's real Safety. [mock policy] |
-| `NELLY_EXECUTOR` | `team1` = run Team 1's executor through `execution/team1_bridge.py`. [our interim executor] |
+| `NELLY_SAFETY_MODULE` | Importable module with `check(request)`: the real safety module. [mock policy] |
+| `NELLY_EXECUTOR` | `desktop` (old name `team1` still accepted) = run the desktop executor through `execution/executor_bridge.py`. [our interim executor] |
 
-## Vision (Team 1)
+## Vision (nelly_vision)
 
 | Variable | Meaning |
 |---|---|
-| `NELLY_DETECTOR_WEIGHTS` | Path to the trained detector (`best.pt`). Without it Team 1's vision may fall back to weak edge proposals; a start-up warning says so. |
-| `NELLY_VISION` | `off` / `0` / `fake` = do not use Team 1's vision (labelled fake screen, dry runs only). |
+| `NELLY_DETECTOR_WEIGHTS` | Path to the trained detector (`best.pt`). Without it the vision package may fall back to weak edge proposals; a start-up warning says so. |
+| `NELLY_VISION` | `off` / `0` / `fake` = do not use the vision package (labelled fake screen, dry runs only). |
 | `NELLY_ALLOW_FAKE_VISION` | `1` = allow the fake screen even with live input (not recommended). |
 | `NELLY_VISION_TIMEOUT` | Seconds one vision call may take before the step stops as needs_review. `0` = no limit. [180] |
-| `NELLY_CAPTURE` | `window` = vision reads only the foreground window (Team 1 capture_window), which makes OCR much faster; anything else = the whole screen. [screen] |
-| `NELLY_WARMUP` | `0` = do not load Team 1's vision models in the background when a task starts. By default they load from a blank picture while the planner thinks, so the first real look is not the slow one. It never reads the screen. [on] |
-| `NELLY_OCR_BACKEND` | `inprocess` (or unset) = PaddleOCR inside the agent process; `process` = Team 1's isolated OCR worker (started on the first read, kept alive, closed at exit; needs Team 1's `nelly_vision.ocr_process`). Team 1's own default is `process`. Use Team 1's names: their Perceiver reads this variable too and refuses `inline`. [unset = in-process] |
-| `NELLY_OCR_DEVICE` | Device of the OCR worker (`process` backend only). Team 1's worker currently needs CUDA Paddle. [cuda] |
-| `NELLY_OCR_PYTHON` | Python interpreter that runs the OCR worker, e.g. Team 1's `.venv_ocr`. [the agent's own] |
-| `NELLY_OCR_MODEL_CACHE` | Folder with the locally staged OCR models for the worker (runs never download them). [Team 1 default] |
+| `NELLY_CAPTURE` | `window` = vision reads only the foreground window (the vision package's capture_window), which makes OCR much faster; anything else = the whole screen. [screen] |
+| `NELLY_WARMUP` | `0` = do not load the vision models in the background when a task starts. By default they load from a blank picture while the planner thinks, so the first real look is not the slow one. It never reads the screen. [on] |
+| `NELLY_OCR_BACKEND` | `inprocess` (or unset) = PaddleOCR inside the agent process; `process` = the isolated OCR worker (started on the first read, kept alive, closed at exit; needs the vision package's `nelly_vision.ocr_process`). The vision package's own default is `process`. Use the vision package's names: their Perceiver reads this variable too and refuses `inline`. [unset = in-process] |
+| `NELLY_OCR_DEVICE` | Device of the OCR worker (`process` backend only). The OCR worker currently needs CUDA Paddle. [cuda] |
+| `NELLY_OCR_PYTHON` | Python interpreter that runs the OCR worker, e.g. the vision package's `.venv_ocr`. [the agent's own] |
+| `NELLY_OCR_MODEL_CACHE` | Folder with the locally staged OCR models for the worker (runs never download them). [the vision package's default] |
 | `NELLY_OCR_STARTUP_TIMEOUT`, `NELLY_OCR_REQUEST_TIMEOUT`, `NELLY_OCR_SHUTDOWN_TIMEOUT` | Seconds for the worker to start, to answer one read, and to stop. Invalid values use the default. [120, 60, 5] |
 | `NELLY_TOP_ELEMENTS` | How many screen elements the model sees, most relevant to the goal first (10 to 200). More = more tokens and time per decision. [60] |
 | `NELLY_MIN_FREE_MEM_GB` | Free memory (RAM + page file) below which OCR is never started (it crashed the process when memory was low). [3] |
-| `NELLY_MAX_OBS_AGE` | Maximum age in seconds of an observation used for a click (our resolver and, through the bridge, Team 1's executor). [15] |
-| `NELLY_OCR_LANGS`, `NELLY_DETECTOR_IMGSZ` | Read by Team 1's vision package itself (OCR languages, detector input size). |
+| `NELLY_MAX_OBS_AGE` | Maximum age in seconds of an observation used for a click (our resolver and, through the bridge, the desktop executor). [15] |
+| `NELLY_OCR_LANGS`, `NELLY_DETECTOR_IMGSZ` | Read by the vision package itself (OCR languages, detector input size). |
 
 ## Worker
 

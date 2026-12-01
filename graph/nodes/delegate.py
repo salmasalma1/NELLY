@@ -16,7 +16,7 @@ def delegate_node(state: AgentState) -> dict:
     node = nodes[idx]
     if ns.status_of(node) == ns.SUPERSEDED:
         # A re-plan can replace this node while it waits at the dispatch boundary. Fail closed: no worker runs, and
-        # Verify routes the needs_review result to escalation. (From Team 1's bundle.)
+        # Verify routes the needs_review result to escalation. (Adapted from the vision and execution code.)
         result = {"app": node.get("app"), "node": node.get("node"), "node_id": node.get("id"),
                   "round": state.get("plan_round", 1), "status": "needs_review",
                   "error": "stale plan node was superseded before dispatch", "steps_done": [], "actions": []}

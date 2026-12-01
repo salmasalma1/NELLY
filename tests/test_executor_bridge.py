@@ -1,6 +1,6 @@
-"""Team 1 executor bridge. Never moves the mouse or types: dry run, or FAKE window / input backends that only
+"""The desktop executor bridge. Never moves the mouse or types: dry run, or FAKE window / input backends that only
 record what they were asked to do. NELLY_LIVE_INPUT is removed from the environment first.
-Needs Team 1's vision package; without it the script reports SKIP (counted by tests/run_all.py), not FAIL."""
+Needs the vision package; without it the script reports SKIP (counted by tests/run_all.py), not FAIL."""
 import importlib.util
 import os
 import subprocess
@@ -8,8 +8,8 @@ import sys
 import types
 
 
-def _missing_team1():
-    """The first of Team 1's packages that cannot be imported here, or None. Looks only, imports nothing."""
+def _missing_vision():
+    """The first of the vision packages that cannot be imported here, or None. Looks only, imports nothing."""
     for name in ("contracts", "nelly_vision"):
         try:
             if importlib.util.find_spec(name) is None:
@@ -19,8 +19,8 @@ def _missing_team1():
     return None
 
 
-if _missing_team1():
-    print(f"SKIP test_team1_bridge.py: Team 1 vision package ({_missing_team1()}) is not installed")
+if _missing_vision():
+    print(f"SKIP test_executor_bridge.py: the vision package ({_missing_vision()}) is not installed")
     sys.exit(0)
 
 os.environ.pop("NELLY_LIVE_INPUT", None)
@@ -29,8 +29,8 @@ os.environ.pop("NELLY_EXECUTOR", None)
 sys.path.insert(0, ".")
 
 # 1) importing the executor does not import pyautogui (it stays lazy)
-import execution.team1.executor_desktop as D                      # noqa: E402
-import execution.team1.apps as apps                                # noqa: E402
+import execution.desktop.executor_desktop as D                      # noqa: E402
+import execution.desktop.apps as apps                                # noqa: E402
 assert "pyautogui" not in sys.modules, "executor_desktop imported pyautogui at import time"
 
 
@@ -55,8 +55,8 @@ class FakePyAutoGui(types.ModuleType):                             # safety net:
 pg = FakePyAutoGui()
 sys.modules["pyautogui"] = pg
 
-from contracts import ActionResult, ToolCall                       # noqa: E402  (Team 1)
-from execution import team1_bridge as B                            # noqa: E402
+from contracts import ActionResult, ToolCall                       # noqa: E402  (the vision package)
+from execution import executor_bridge as B                            # noqa: E402
 from graph import control                                          # noqa: E402
 
 
@@ -137,8 +137,8 @@ def req(action="click", app="Notepad", **extra):
 assert not B.live_requested()
 r = B.execute(req())
 assert r["action_id"] == "act-123" and r["status"] == "success", r
-assert r["output"]["dry_run"] is True and r["strategy_used"] == "team1_dryrun", r
-assert r["evidence"]["team1_status"] == "ok" and r["evidence"]["call_id_matches"] is True, r
+assert r["output"]["dry_run"] is True and r["strategy_used"] == "desktop_executor_dryrun", r
+assert r["evidence"]["executor_status"] == "ok" and r["evidence"]["call_id_matches"] is True, r
 t = B.execute(req("type", parameters={"text": "very private words"}, target_element_id=None))
 assert t["status"] == "success" and t["action_id"] == "act-123" and "very private" not in repr(t), t
 
@@ -193,14 +193,14 @@ pg.trip, inp.keys = False, FakeKeys()                                # finished 
 res = run(executor(FakeWindows("notepad.exe"), inp), "press_keys", "Notepad", {"keys": ["ctrl", "s"]})
 assert res.status == "ok" and inp.keys.chords == [("ctrl", "s")] and inp.keys.released == 0, res
 
-# 7) status mapping table (Team 1 -> ours), action_id always the request's
+# 7) status mapping table (the vision package -> ours), action_id always the request's
 table = [("ok", None, "success", None), ("blocked", "stale: observation too old", "blocked", "stale"),
          ("blocked", "wrong_window: focus_guard: x", "blocked", "wrong_window"),
          ("skipped", "stopped by the user", "cancelled", None), ("error", "OSError: x", "failed", "executor_error")]
-for team1, err, ours, code in table:
-    out = B.from_action_result(req(), ActionResult(call_id="other-id", status=team1, error=err), 0, dry=False)
-    assert (out["status"], out["reject_code"], out["action_id"]) == (ours, code, "act-123"), (team1, out)
-    assert out["evidence"]["team1_status"] == team1 and out["evidence"]["call_id_matches"] is False
+for reported, err, ours, code in table:
+    out = B.from_action_result(req(), ActionResult(call_id="other-id", status=reported, error=err), 0, dry=False)
+    assert (out["status"], out["reject_code"], out["action_id"]) == (ours, code, "act-123"), (reported, out)
+    assert out["evidence"]["executor_status"] == reported and out["evidence"]["call_id_matches"] is False
     assert out["output"]["reject_code"] == code
 
 # 8) a protected process is refused, even if someone maps an application to it
@@ -227,14 +227,14 @@ try:
 finally:
     control.reset()
 
-# 10) the switch: default is our interim executor, NELLY_EXECUTOR=team1 picks the bridge
+# 10) the switch: default is our interim executor, NELLY_EXECUTOR=desktop picks the bridge
 probe = "import graph.subgraphs.app_subgraph as a; print(a.desktop_adapter.__name__)"
 env = {k: v for k, v in os.environ.items() if k not in ("NELLY_LIVE_INPUT", "NELLY_EXECUTOR")}
 default = subprocess.run([sys.executable, "-c", probe], env=env, capture_output=True, text=True)
-team1 = subprocess.run([sys.executable, "-c", probe], env={**env, "NELLY_EXECUTOR": "team1"},
+reported = subprocess.run([sys.executable, "-c", probe], env={**env, "NELLY_EXECUTOR": "desktop"},
                        capture_output=True, text=True)
 assert default.stdout.strip().splitlines()[-1] == "execution.desktop_adapter", default.stdout + default.stderr
-assert team1.stdout.strip().splitlines()[-1] == "execution.team1_bridge", team1.stdout + team1.stderr
+assert reported.stdout.strip().splitlines()[-1] == "execution.executor_bridge", reported.stdout + reported.stderr
 
 assert not any(e[0] in ("click", "write", "press", "hotkey", "typewrite") for e in pg.events), pg.events
-print("test_team1_bridge OK")
+print("test_executor_bridge OK")

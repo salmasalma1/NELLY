@@ -46,10 +46,10 @@ assert sp.classify("scroll") == ("low", True)
 from execution import desktop_adapter as A                          # noqa: E402
 assert "scroll" in A.SUPPORTED
 
-# --- Team 1 bridge translation (needs Team 1's contracts package)
+# --- the executor bridge translation (needs the vision package's contracts package)
 try:
     import contracts                                                # noqa: F401
-    from execution import team1_bridge as B
+    from execution import executor_bridge as B
     call, app = B.to_tool_call({"action_id": "a1", "action_type": "scroll", "application": "File Explorer",
                                 "target_element_id": "e4", "parameters": {"direction": "up", "amount": 99}})
     assert call.tool == "scroll" and call.args == {"direction": "up", "amount": 15}

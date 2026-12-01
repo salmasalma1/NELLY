@@ -1,4 +1,4 @@
-"""Team 2 shim for Team 1's `apps` table: which applications the executor may launch and which processes
+"""The orchestrator shim for the desktop executor's `apps` table: which applications the executor may launch and which processes
 belong to each one.
 
 Keep it small on purpose. An application that is not listed here is refused for input (unknown_app):
