@@ -221,7 +221,15 @@ class DesktopExecutor:
             if not any(self.windows.activate(hwnd) for hwnd in windows):
                 raise Blocked("focus_guard", f"{app} is not open or cannot be brought to the front")
             self.sleep(self.focus_settle_s)
-            raise Blocked("focus_changed", f"{app} was brought to the front; re-read the screen before input")
+            fg = self.windows.foreground()
+            fg_proc = str((fg or {}).get("process") or "").strip().lower()
+            if not fg or fg_proc not in procs:
+                raise Blocked("focus_guard", f"{app} did not stay in front")
+            # CHANGED(orchestrator): an approval prompt in the terminal takes the focus after the screen was read. If the
+            # screen WAS read from this very window (same hwnd) and it is in front again, nothing moved: go on.
+            # Only when the elements came from another window do we ask for a fresh look.
+            if fg.get("hwnd") is None or int(fg["hwnd"]) != int(seen_hwnd):
+                raise Blocked("focus_changed", f"{app} was brought to the front; re-read the screen before input")
 
         foreground_hwnd = fg.get("hwnd")
         if foreground_hwnd is None:
