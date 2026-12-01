@@ -104,7 +104,7 @@ def build_trace(state: dict, report: dict = None, full: bool = None) -> dict:
                 looks += [_clean_look(l, full) for l in (r.get("looks") or [])]
         acts = [{k: a.get(k) for k in ("action_type", "element_id", "decision", "reason", "risk_level",
                                        "policy_mode", "approval_scope", "mock", "result_status", "reject_code",
-                                       "latency_ms")}
+                                       "latency_ms", "keys")}
                 for a in actions if a.get("node_id") == nid and in_round(a, current)]
         ver = [v for v in verifs if v.get("node") == n.get("node")]
         return {
