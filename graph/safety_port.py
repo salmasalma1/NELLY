@@ -49,19 +49,46 @@ DESTRUCTIVE_KEYS = ("delete", "del")
 DESTRUCTIVE_WORDS = ("delete", "remove", "erase", "recycle bin", "discard", "move to trash")
 
 
-def destructive_reason(action_type: str, params: dict = None, element_text: str = "") -> str:
-    """Why this action may delete something, or "" when nothing points that way. Fail-safe: a false positive
+# Sending can happen without any action type saying "send": Enter in a chat app sends the message, and a "Send"
+# button can be clicked in any app. Those are always-ask too.
+MESSAGING_APPS = ("discord", "whatsapp", "telegram", "teams", "zoom", "outlook", "skype", "slack", "signal",
+                  "messenger", "mail")
+SEND_KEYS = ("enter", "return")
+SEND_WORDS = ("send", "post", "reply", "submit", "إرسال", "ارسال", "أرسل", "ارسل", "نشر")
+
+
+def _is_messaging(app: str) -> bool:
+    a = (app or "").lower()
+    if any(m in a for m in MESSAGING_APPS):
+        return True
+    try:
+        from knowledge.apps import app_key                         # noqa: PLC0415
+        return (app_key(app) or "") in MESSAGING_APPS
+    except Exception:                                               # noqa: BLE001
+        return False
+
+
+def destructive_reason(action_type: str, params: dict = None, element_text: str = "", app: str = "") -> str:
+    """Why this action may delete or SEND something, or "" when nothing points that way. Fail-safe: a false positive
     only costs one extra question."""
     action, params = (action_type or "").lower(), params or {}
     if action == "press":
         keys = [str(k).lower() for k in (params.get("keys") or [])]
         if any(k in DESTRUCTIVE_KEYS for k in keys):
             return "presses the Delete key"
+        if _is_messaging(app) and any(k in SEND_KEYS for k in keys):
+            return f"presses Enter in {app}, which sends the message"
+    if action == "type" and _is_messaging(app) and "\n" in str(params.get("text") or ""):
+        return f"types a line break in {app}, which sends the message"
     if action in ("click", "double_click", "right_click"):
         text = str(element_text or "").lower()
         hit = next((w for w in DESTRUCTIVE_WORDS if w in text), None)
         if hit:
             return f"clicks a control labelled with '{hit}'"
+        words = set(text.replace("/", " ").split())
+        sent = next((w for w in SEND_WORDS if w in words), None)
+        if sent:
+            return f"clicks a control labelled '{sent}', which sends something"
     return ""
 
 
