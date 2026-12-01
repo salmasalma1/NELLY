@@ -17,6 +17,10 @@ ALLOWED = ("click", "double_click", "type", "press", "scroll", "save_file", "cre
 NEEDS_ELEMENT = ("click", "double_click", "type", "scroll")
 # offered by the legacy one-shot prompt only: no executor implements them, so the worker loop refuses them
 LOOP_UNSUPPORTED = ("save_file", "create_folder")
+# worker-loop only: handled by the worker itself, never sent to Safety or an executor
+LOOP_ONLY = ("wait", "ask_user")
+MAX_WAIT_S = 10
+MAX_THEN = 2                     # follow-up key presses chained after one action (each still goes through Safety)
 SCROLL_DIRECTIONS = ("up", "down", "left", "right")
 MAX_SCROLL = 15
 _warned = [False]
@@ -100,13 +104,50 @@ def decide_action(step: str, app: str, node: str, ctx: dict, flag: str = None) -
     return _from_model(out, ctx, target=step)
 
 
-def _from_model(out, ctx: dict, target: str = None) -> dict:
+def _then(out: dict) -> tuple:
+    """Follow-up key presses chained after the main action: ([params, ...], note). Only `press` with keys,
+    at most MAX_THEN, never a banned combination. Anything else is dropped and named in the note."""
+    raw = out.get("then")
+    if not raw:
+        return [], ""
+    if not isinstance(raw, list):
+        return [], " (then ignored: not a list)"
+    from knowledge.shortcuts import is_banned                     # noqa: PLC0415
+    steps, dropped = [], []
+    for item in raw:
+        ok = (isinstance(item, dict) and str(item.get("action", "press")).lower() == "press"
+              and isinstance(item.get("keys"), list) and item["keys"])
+        if not ok or len(steps) >= MAX_THEN:
+            dropped.append(str(item)[:60])
+            continue
+        keys = [str(k).lower() for k in item["keys"]]
+        if is_banned(keys):
+            dropped.append("+".join(keys) + " (never allowed)")
+            continue
+        steps.append({"keys": keys})
+    return steps, (f" (then ignored: {'; '.join(dropped)})" if dropped else "")
+
+
+def _from_model(out, ctx: dict, target: str = None, loop: bool = False) -> dict:
     if not isinstance(out, dict):
         return {"status": "unresolved", "why": "decider_not_an_object"}
     action = (out.get("action") or "").lower()
     why = out.get("why") or ""
     if action == "none":
         return {"status": "unresolved", "why": f"model says not doable here: {why}"}
+    if loop and action == "wait":
+        try:
+            secs = int(out.get("seconds") or 3)
+        except (TypeError, ValueError):
+            secs = 3
+        return {"status": "ok", "action": "wait", "element": None,
+                "params": {"seconds": max(1, min(MAX_WAIT_S, secs))}, "why": why, "decider": "llm"}
+    if loop and action == "ask_user":
+        q = out.get("question")
+        if not (isinstance(q, str) and q.strip()):
+            return {"status": "unresolved", "why": "ask_user without question"}
+        return {"status": "ok", "action": "ask_user", "element": None, "params": {"question": q.strip()[:300]},
+                "why": why, "decider": "llm"}
     if action not in ALLOWED:
         return {"status": "unresolved", "why": f"action {action!r} not allowed"}
 
@@ -154,14 +195,20 @@ def _from_model(out, ctx: dict, target: str = None) -> dict:
             return {"status": "unresolved", "why": f"{action} without path"}
         params["path"] = out["path"]
 
-    return {"status": "ok", "action": action, "element": element, "params": params,
-            "why": why, "decider": "llm"}
+    result = {"status": "ok", "action": action, "element": element, "params": params,
+              "why": why, "decider": "llm"}
+    if loop:
+        then, note = _then(out)
+        if then:
+            result["then"] = then
+        result["why"] = why + note
+    return result
 
 
 SYSTEM_LOOP = """You are the hands of a Windows desktop agent working on ONE sub-goal.
 You see the live screen and what you already did. Choose the NEXT single action.
 
-Allowed actions: click, double_click, type, press, scroll, focus_window, open_app, finish.
+Allowed actions: click, double_click, type, press, scroll, focus_window, open_app, wait, ask_user, finish.
 - click / type need "element_id" copied EXACTLY from the list. type also needs "text". type clicks into that
   element itself before typing: never spend a separate click just to focus a field.
 - double_click opens the item under an element (a file, a folder, an icon): it needs "element_id". Use it
@@ -175,6 +222,16 @@ Allowed actions: click, double_click, type, press, scroll, focus_window, open_ap
   relevant elements, so look at the list, scroll, and the next look shows what appeared.
 - focus_window brings this sub-goal's app back to the front; it needs nothing.
 - open_app starts a program that is not open yet; it needs "app" (e.g. "Notepad"). Do not click the Start menu for this.
+- wait: the app is still loading, starting or sending (a spinner, a splash screen, an empty window right after
+  open_app). Needs "seconds" (1 to 10, default 3). The next look shows the result. Do not wait twice in a row
+  for nothing.
+- ask_user: only YOU cannot decide and a wrong guess matters: two or more chats, contacts, files or servers
+  match the name, or a detail the user must choose is missing. Needs "question": one short question in the
+  user's language (the language of the sub-goal). Never ask about things you can see or safely default.
+- "then" (optional): up to 2 key presses done right after the main action, without looking in between, for
+  example type the message and then ["enter"], or type a path and then ["enter"]. Each is
+  {"action": "press", "keys": [...]}. Use it only when you are sure of the result; every press is still
+  checked by Safety (sending asks the user).
 - Saving, creating folders and similar are done through the app itself (for example ctrl+s, then type the name
   into the File name box and press enter; in File Explorer ctrl+shift+n, type the name, enter).
 - finish: the "done when" condition is visibly true on the CURRENT screen, or every hint is
@@ -193,7 +250,9 @@ How to work:
   English, Arabic or another language, so match labels by meaning, not only by exact words.
 - The hints are suggestions written before anyone saw the screen. Follow them when they fit; when the screen
   says otherwise, trust the screen.
-- Look at "Already done": if the last action changed nothing, do NOT repeat it. Try another way: the keyboard
+- Shortcuts first: when the app's "Keyboard shortcuts" list has a way to jump straight to the goal (a quick
+  switcher, a search box, an address bar), use it before hunting through lists and scrolling.
+- Look at "Already done" and "Screen changed": if the last action changed nothing, do NOT repeat it. Try another way: the keyboard
   instead of a click, double_click instead of click, scroll, a search box, an address bar, or a menu.
 - A dialog or pop-up that blocks the way (save changes?, file exists, permission, tips, updates): deal with it
   in the safe direction for this sub-goal (close, cancel or "not now"), unless answering it IS what the sub-goal
@@ -205,7 +264,7 @@ How to work:
 - Do only this sub-goal. Do not start the next one, and do not tidy up or close things nobody asked to close.
 
 Answer ONLY JSON:
-{"action": "...", "element_id": null, "text": null, "keys": null, "path": null, "app": null, "direction": null, "amount": null, "why": "short"}"""
+{"action": "...", "element_id": null, "text": null, "keys": null, "path": null, "app": null, "direction": null, "amount": null, "seconds": null, "question": null, "then": null, "why": "short"}"""
 
 
 def foreign_window(app: str, ctx: dict):
@@ -236,7 +295,8 @@ def app_running(app: str):
 FOREIGN_ALLOWED = ("open_app", "focus_window")
 
 
-def decide_next(app: str, node: str, flag: str, hints: list, history: list, ctx: dict) -> dict:
+def decide_next(app: str, node: str, flag: str, hints: list, history: list, ctx: dict,
+                screen_changed: str = None) -> dict:
     """One iteration of the worker loop. Same output shape as decide_action; action may be 'finish'.
     When the screen was read from ANOTHER program's window, its contents are not shown to the model at all
     (they do not belong to the task and may hold text that tries to steer it): the model may only open or
@@ -253,7 +313,8 @@ def decide_next(app: str, node: str, flag: str, hints: list, history: list, ctx:
     else:
         screen = to_prompt(ctx)
     user = (f"App: {app}\nApp running: {state}\nSub-goal: {node}\nDone when: {flag}\n"
-            f"Hints: {hints}\nAlready done: {history or 'nothing yet'}\n\n"
+            f"Hints: {hints}\nAlready done: {history or 'nothing yet'}\n"
+            f"Screen changed since the last action: {screen_changed or 'first look'}\n\n"
             f"Keyboard shortcuts:\n{shortcuts_for(app)}\n\nScreen now:\n{screen}")
     try:
         out = llm.chat_json(SYSTEM_LOOP, user)
@@ -267,7 +328,7 @@ def decide_next(app: str, node: str, flag: str, hints: list, history: list, ctx:
     if isinstance(out, dict) and str(out.get("action", "")).lower() in LOOP_UNSUPPORTED:
         return {"status": "unresolved", "why": f"{out.get('action')} is not an executor action here: save or create "
                                                f"through the app (ctrl+s and the File name box, ctrl+shift+n ...)"}
-    return _from_model(out, ctx, target=node)
+    return _from_model(out, ctx, target=node, loop=True)
 
 
 def _foreign_action(out, app: str, other: str, running) -> dict:

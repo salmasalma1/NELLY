@@ -49,7 +49,7 @@ def verify_step_node(state: AgentState) -> dict:
                                 "escalation_reason": "cancelled by the user"})
 
     # Worker already refused to act (unreadable grounding / ungrounded step) -> escalate.
-    if sub.get("status") in ("needs_review", "needs_regrounding", "needs_approval"):
+    if sub.get("status") in ("needs_review", "needs_regrounding", "needs_approval", "needs_input"):
         return _persist(state, {
             "status": "escalate",
             "escalation_reason": sub.get("error") or sub.get("status"),
