@@ -8,6 +8,7 @@ The model UNDERSTANDS the request and writes the plan. This file only:
 There is no silent fallback plan: a wrong plan is worse than no plan.
 """
 import json
+import re
 import os
 from typing import List, Optional
 
@@ -17,6 +18,16 @@ MAX_NODES = 8
 MAX_STEPS = 6
 UNCHECKABLE = {"done", "ok", "success", "completed", "finished", "task completed",
                "task done", "n/a", "none", ""}
+
+
+_APP_CODES = re.compile(r"<(?:#|@[!&]?|:[A-Za-z0-9_]+:)\d{5,}>|<t:\d+(?::[A-Za-z])?>")
+
+
+def clean_question(q) -> str:
+    """A clarifying question as the user should read it: app-internal codes a model may invent (Discord channel /
+    user / role / emoji ids such as <#1525613843114364988>) are removed, spaces tidied."""
+    text = _APP_CODES.sub("", str(q or ""))
+    return re.sub(r"\s{2,}", " ", text).replace(" ؟", "؟").replace(" ?", "?").strip()
 
 
 class PlanError(Exception):
@@ -94,6 +105,12 @@ WHEN SOMETHING IS MISSING
   several files, what to delete or overwrite, money, accounts, passwords, anything private. Also ask when the
   request is impossible on a PC or contradicts itself. Then return {"clarify": "<one short question, in the
   user's language>"} instead of a plan.
+- Do NOT ask about: typos and joined words (read "ingenral" as "in general", "notpad" as "Notepad"); whether a
+  name the user gave (a server, channel, chat, file) exists or matches what is on screen, because the worker
+  finds it on the screen and reports if it is not there; or anything with one obvious reading.
+- The user's language is the language of the INSTRUCTIONS, not of a quoted message to type or send.
+- A question uses only the user's own words: never invent ids, links, numbers, codes or app-internal formats
+  (no "<#123...>" channel codes, no "@123...").
 
 REPLAN
 - Return only the REMAINING sub-goals. Do not repeat completed ones.
@@ -273,7 +290,7 @@ class QwenProvider(StrategyProvider):
                 problems = [str(e)]
                 continue
             if isinstance(out, dict) and out.get("clarify"):
-                raise PlanError("planner needs more information", clarify=str(out["clarify"]))
+                raise PlanError("planner needs more information", clarify=clean_question(out["clarify"]))
             nodes, problems = validate_plan(out)
             if not problems:
                 return nodes
