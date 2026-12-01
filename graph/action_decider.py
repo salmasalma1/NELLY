@@ -15,6 +15,8 @@ from vision.adapter import rerank, to_prompt, usable_for
 
 ALLOWED = ("click", "double_click", "type", "press", "scroll", "save_file", "create_folder", "focus_window", "open_app")
 NEEDS_ELEMENT = ("click", "double_click", "type", "scroll")
+# offered by the legacy one-shot prompt only: no executor implements them, so the worker loop refuses them
+LOOP_UNSUPPORTED = ("save_file", "create_folder")
 SCROLL_DIRECTIONS = ("up", "down", "left", "right")
 MAX_SCROLL = 15
 _warned = [False]
@@ -159,7 +161,7 @@ def _from_model(out, ctx: dict, target: str = None) -> dict:
 SYSTEM_LOOP = """You are the hands of a Windows desktop agent working on ONE sub-goal.
 You see the live screen and what you already did. Choose the NEXT single action.
 
-Allowed actions: click, double_click, type, press, scroll, save_file, create_folder, focus_window, open_app, finish.
+Allowed actions: click, double_click, type, press, scroll, focus_window, open_app, finish.
 - click / type need "element_id" copied EXACTLY from the list. type also needs "text".
 - double_click opens the item under an element (a file, a folder, an icon): it needs "element_id". Use it
   to open a file or folder shown in a list; a single click only selects it.
@@ -170,14 +172,29 @@ Allowed actions: click, double_click, type, press, scroll, save_file, create_fol
   example the file list or the text area), "direction" (up, down, left or right) and optionally "amount" (wheel
   notches, 1 to 15, default 5). Use it when the target is not in the list: the list shows only the most
   relevant elements, so look at the list, scroll, and the next look shows what appeared.
-- save_file / create_folder need "path". focus_window needs nothing.
+- focus_window brings this sub-goal's app back to the front; it needs nothing.
 - open_app starts a program that is not open yet; it needs "app" (e.g. "Notepad"). Do not click the Start menu for this.
+- Saving, creating folders and similar are done through the app itself (for example ctrl+s, then type the name
+  into the File name box and press enter; in File Explorer ctrl+shift+n, type the name, enter).
 - finish: the "done when" condition is visibly true on the CURRENT screen, or every hint is
   accomplished. Do not finish just because you are out of ideas.
 - If it cannot be done from this screen, answer action "none" and say why.
 
-The hints are suggestions written before anyone saw the screen. Follow them when they fit; when
-the screen says otherwise, trust the screen. Never repeat an action that did not change anything.
+How to work:
+- Understand what the sub-goal wants to END UP with, whatever words or language it uses; the screen may be in
+  English, Arabic or another language, so match labels by meaning, not only by exact words.
+- The hints are suggestions written before anyone saw the screen. Follow them when they fit; when the screen
+  says otherwise, trust the screen.
+- Look at "Already done": if the last action changed nothing, do NOT repeat it. Try another way: the keyboard
+  instead of a click, double_click instead of click, scroll, a search box, an address bar, or a menu.
+- A dialog or pop-up that blocks the way (save changes?, file exists, permission, tips, updates): deal with it
+  in the safe direction for this sub-goal (close, cancel or "not now"), unless answering it IS what the sub-goal
+  asks. Never confirm deleting, overwriting, sending, paying or installing unless the sub-goal says exactly that.
+- To replace text in a field, select it first (click the field, then ctrl+a) and type the new text. Type the
+  sub-goal's literal text exactly as given, in its own language, without correcting it.
+- When several elements could match, prefer the one inside this app's window that matches best; if they are
+  truly indistinguishable, answer "none" and say what is ambiguous.
+- Do only this sub-goal. Do not start the next one, and do not tidy up or close things nobody asked to close.
 
 Answer ONLY JSON:
 {"action": "...", "element_id": null, "text": null, "keys": null, "path": null, "app": null, "direction": null, "amount": null, "why": "short"}"""
@@ -197,4 +214,7 @@ def decide_next(app: str, node: str, flag: str, hints: list, history: list, ctx:
     if isinstance(out, dict) and str(out.get("action", "")).lower() == "finish":
         return {"status": "ok", "action": "finish", "element": None, "params": {},
                 "why": out.get("why") or "", "decider": "llm"}
+    if isinstance(out, dict) and str(out.get("action", "")).lower() in LOOP_UNSUPPORTED:
+        return {"status": "unresolved", "why": f"{out.get('action')} is not an executor action here: save or create "
+                                               f"through the app (ctrl+s and the File name box, ctrl+shift+n ...)"}
     return _from_model(out, ctx, target=node)
