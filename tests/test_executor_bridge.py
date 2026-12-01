@@ -150,11 +150,11 @@ r = B.execute(req("type", app=None, parameters={"text": "x"}))
 assert r["status"] == "blocked" and r["reject_code"] == "no_application", r
 assert r["output"]["reject_code"] == "no_application" and r["output"]["dry_run"] is False, r
 assert r["action_id"] == "act-123", r
-assert B.execute(req(app="Chrome"))["reject_code"] == "unknown_app"
+assert B.execute(req(app="SomeUnknownApp"))["reject_code"] == "unknown_app"   # not in the app catalog
 W, I = FakeWindows("notepad.exe"), FakeInput()
 res = run(executor(W, I), "press_keys", None, {"keys": ["ctrl", "s"]})
 assert res.status == "blocked" and res.error.startswith("no_application"), res
-res = run(executor(W, I), "type_text", "Chrome", {"text": "x"})
+res = run(executor(W, I), "type_text", "SomeUnknownApp", {"text": "x"})
 assert res.status == "blocked" and res.error.startswith("unknown_app"), res
 assert I.events == [] and W.activated == [], (I.events, W.activated)
 

@@ -9,7 +9,7 @@ Rules this file keeps (the worker and Safety rely on them):
   * it NEVER computes pixels from a box. The click point comes from the vision package's coordinate manager through
     vision.vision_adapter.resolve_point(); if that is not wired or refuses (stale, window moved...), nothing is clicked
   * only click / double_click / type / press / scroll / open_app / focus_window are implemented. open_app starts ONLY
-    the programs in OPENABLE, by name. focus_window brings an EXISTING window of the step's app to the front (found
+    the programs in the app catalog (knowledge/apps.py: fixed launch methods, no shell, nothing from the model). focus_window brings an EXISTING window of the step's app to the front (found
     by process name, never by a title the model wrote); it never starts anything. Anything else is reported as
     "failed: not supported", never faked
   * stop switch is checked first; the pyautogui corner failsafe is ON (mouse to a screen corner = stop everything)
@@ -105,21 +105,20 @@ def _type_text(pg, text: str):
 
 
 def _open_app(req, params, pg, dry, t0):
-    name = str(params.get("app") or "").strip().lower()
-    exe = OPENABLE.get(name)
-    if not exe:
-        return _result(req, "failed", t0, f"app {name!r} is not in the interim executor's list {sorted(OPENABLE)}",
-                       reject_code="app_not_allowed")
+    from knowledge import apps as catalog                   # noqa: PLC0415
+    name = str(params.get("app") or "").strip()
+    key = catalog.app_key(name)
+    if not key:
+        return _result(req, "failed", t0, f"app {name!r} is not in the app catalog ({len(catalog.APPS)} apps, "
+                                          f"e.g. {', '.join(catalog.openable()[:8])}...)", reject_code="app_not_allowed")
     if dry:
-        return _result(req, "success", t0, None, dry_run=True, would_open=exe,
+        return _result(req, "success", t0, None, dry_run=True, would_open=key,
                        dry_run_reason="set NELLY_LIVE_INPUT=1 to act for real" if _dry_requested() else "pyautogui missing")
-    try:
-        import subprocess                                   # noqa: PLC0415
-        subprocess.Popen([exe])                             # fixed program name from OPENABLE, no shell, no arguments
-        time.sleep(OPEN_WAIT_S)
-    except Exception as e:                                  # noqa: BLE001
-        return _result(req, "failed", t0, f"{type(e).__name__}: {e}", reject_code="executor_error")
-    return _result(req, "success", t0, None, opened=exe, _shot=_shot(pg, req))
+    ok, how = catalog.launch(key)                           # fixed launch methods from the catalog only
+    if not ok:
+        return _result(req, "failed", t0, f"{key}: {how}", reject_code="app_not_installed")
+    time.sleep(OPEN_WAIT_S)
+    return _result(req, "success", t0, None, opened=key, how=how, _shot=_shot(pg, req))
 
 
 def _app_windows(app: str) -> list:
