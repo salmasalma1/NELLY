@@ -1,4 +1,4 @@
-"""Every look runs on ONE long-lived vision thread (Team 1's UI Automation uses per-thread COM: a new thread per
+"""Every look runs on ONE long-lived vision thread (the vision package's UI Automation uses per-thread COM: a new thread per
 look crashed the process), timeouts still work, and the interim executor implements focus_window. Fakes only."""
 import os
 import sys

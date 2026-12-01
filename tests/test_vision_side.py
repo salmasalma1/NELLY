@@ -1,4 +1,4 @@
-"""Vision-side changes taken from Team 1 (adapted): OCR backend switch (inline default, Team 1's worker on request),
+"""Vision-side changes taken from the vision package (adapted): OCR backend switch (inline default, the OCR worker on request),
 UIA control types give a kind to boxes of a single-class detector, disabled controls are never usable, Arabic
 words match, malformed observations never crash, failed perception layers are reported. Fakes only."""
 import os
@@ -7,7 +7,7 @@ import types
 sys.path.insert(0, ".")
 from vision import adapter as A, vision_adapter as VA                   # noqa: E402
 
-# 1) OCR backend: inline by default, Team 1's worker on request, anything else is an error
+# 1) OCR backend: inline by default, the OCR worker on request, anything else is an error
 os.environ.pop("NELLY_OCR_BACKEND", None)
 assert VA.ocr_backend() == "inline"
 for raw, want in (("process", "process"), ("subprocess", "process"), ("inprocess", "inline"),
@@ -28,7 +28,7 @@ assert VA._timeout_env("NELLY_OCR_REQUEST_TIMEOUT", 60.0) == 60.0
 os.environ.pop("NELLY_OCR_REQUEST_TIMEOUT")
 VA.shutdown()                                                            # safe when vision was never used
 
-# the worker owner starts once, restarts a stopped worker on the NEXT read, closes cleanly (fake Team 1 engine)
+# the worker owner starts once, restarts a stopped worker on the NEXT read, closes cleanly (fake the vision package engine)
 events = []
 class FakeEngine:
     def __init__(self, **kw):
@@ -53,14 +53,14 @@ eng.close()
 assert events[-1] == "close" and eng._engine is None
 del sys.modules["nelly_vision"], sys.modules["nelly_vision.ocr_process"]
 
-# 2) kinds: Team 1's type when specific, else Windows' UIA control type
+# 2) kinds: the vision package's type when specific, else Windows' UIA control type
 icon = {"id": "e1", "type": "icon", "text": "", "bbox_norm": [0.1, 0.1, 0.2, 0.2], "confidence": 0.9,
         "clickable": None}
 assert A.element_kind(icon) == "icon" and not A.is_usable(icon)          # unknown box: not tried blindly
 assert A.element_kind({**icon, "control_type": "Button"}) == "button" and A.is_usable({**icon, "control_type": "Button"})
 assert A.element_kind({**icon, "control_type": "ButtonControl"}) == "button"
 assert A.element_kind({**icon, "type": "other", "control_type": "Edit"}) == "input"
-assert A.element_kind({**icon, "type": "button", "control_type": "Edit"}) == "button"   # Team 1's specific type wins
+assert A.element_kind({**icon, "type": "button", "control_type": "Edit"}) == "button"   # The vision package's specific type wins
 # disabled controls are never usable, even when marked clickable
 assert not A.is_usable({**icon, "clickable": True, "uia_enabled": False})
 assert A.is_usable({**icon, "clickable": True, "uia_enabled": True})
@@ -87,4 +87,4 @@ assert "e2 button" in p and "control=Button" in p and "focused" in p      # kind
 assert "e1 icon" in p and "control=" not in p.split("e1 icon")[1].split("\n")[0]
 assert "nothing_usable_on_screen" in A.assess_quality({"window": {"x": 1}}, [icon])["reasons"]   # #8 kept
 assert A.assess_quality(None, None)["score"] == 0.0
-print("test_vision_side_team1 OK")
+print("test_vision_side OK")

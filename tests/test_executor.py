@@ -43,7 +43,7 @@ assert "secret" not in str(r)
 pg.calls.clear(); X.execute(req("press", keys=["ctrl", "s"])); assert ("hotkey", ("ctrl", "s")) in pg.calls
 assert X.execute(req("type"))["output"]["reject_code"] == "bad_request"
 
-# Team 1 refuses the point -> nothing clicked, code kept
+# The vision package refuses the point -> nothing clicked, code kept
 def refuse(*a): raise V.TargetRejected("old picture", code="stale")
 V.resolve_point = refuse; pg.calls.clear()
 r = X.execute(req()); assert r["status"] == "failed" and r["output"]["reject_code"] == "stale" and not pg.calls

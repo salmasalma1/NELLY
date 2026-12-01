@@ -29,12 +29,12 @@ Structured screen -> Planner / worker -> Safety -> Executor -> Post-action verif
 | Stage | What it does | Status |
 |---|---|---|
 | Screen capture | Whole screen, or only the foreground window (`NELLY_CAPTURE=window`, much faster OCR) | Built |
-| Windows UI Automation | Reads control names, roles and positions straight from Windows, in milliseconds | Planned (needs agreement with Team 1; not measured yet) |
+| Windows UI Automation | Reads control names, roles and positions straight from Windows, in milliseconds | Planned (needs agreement on the vision side; not measured yet) |
 | OCR | Reads the text on the screen (PaddleOCR) | Built (slow on CPU: 12 to 30 s per look) |
 | Object detection | Finds icons and controls with a custom YOLO model trained on UI | Built; a new UI detector is being integrated and compared with the old one |
-| Fusion and grounding | Merges text and boxes into elements, finds the target, gives the click point (Team 1's coordinate manager) | Built |
+| Fusion and grounding | Merges text and boxes into elements, finds the target, gives the click point (the vision package's coordinate manager) | Built |
 | Quality gate | Rejects stale, unclear or low-quality looks before anything is clicked | Built |
-| VLM fallback | A vision-language model handles ambiguous screens | In Team 1's interface, off by default so screenshots stay on the machine |
+| VLM fallback | A vision-language model handles ambiguous screens | In the vision package's interface, off by default so screenshots stay on the machine |
 | Structured screen | One shape for every source: ScreenObservation (contract 0.3) | Built |
 
 The worker shows the model only the elements most relevant to the current goal (60 by default), each with a
@@ -92,12 +92,12 @@ Everything is set with environment variables. The full list, with defaults, is i
 | `NELLY_LLM_MAX_TOKENS` | Upper limit on answer length. Raise it for reasoning models that otherwise cut their JSON. |
 | `NELLY_LIVE_INPUT` | `1` = real mouse and keyboard. Unset = dry run. |
 | `NELLY_CAPTURE` | `window` = read only the foreground window (much faster OCR). |
-| `NELLY_DETECTOR_WEIGHTS` | Path to Team 1's detector weights. Without them vision falls back to weak proposals and NELLY refuses to act. |
+| `NELLY_DETECTOR_WEIGHTS` | Path to the vision package's detector weights. Without them vision falls back to weak proposals and NELLY refuses to act. |
 | `NELLY_WARMUP` | Loads the vision models in the background while the planner thinks (on by default). |
 | `NELLY_MAX_OBS_AGE` | How old (seconds) a look may be before a click on it is refused as stale. |
 | `NELLY_TOP_ELEMENTS` | How many screen elements the model sees (10 to 200, default 60). |
 | `NELLY_MAX_ACTIONS` | Actions allowed per sub-goal (default 8). |
-| `NELLY_SAFETY_MODULE` | Module that provides Team 3's real `check(request)`. |
+| `NELLY_SAFETY_MODULE` | Module that provides the real `check(request)`. |
 
 ## Tools
 
@@ -115,7 +115,7 @@ Everything is set with environment variables. The full list, with defaults, is i
 
 ```bash
 python tests/run_all.py              # offline: no key, no network, no screen
-python tests/run_without_team1.py    # the same checks on a machine without Team 1's vision package
+python tests/run_without_vision.py    # the same checks on a machine without the vision package
 ```
 
 Every test fakes the model and drives the real nodes and routing. A test that cannot run on a machine

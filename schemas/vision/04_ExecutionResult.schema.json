@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:nelly:contracts:04_executionresult",
   "title": "NELLY ExecutionResult",
-  "description": "Execution and post-action verification result returned by Team 1.",
+  "description": "Execution and post-action verification result returned by the executor.",
   "type": "object",
   "required": [
     "action_id",

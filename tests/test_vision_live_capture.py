@@ -1,6 +1,6 @@
 import os as _o0; _o0.environ.setdefault("NELLY_DRY_RUN", "1")  # tests never move the real mouse
 """F5: in a live run the worker always captures the live screen (a screenshot FILE has no window / monitor, so
-Team 1's window and DPI checks cannot run); a vision call that takes longer than NELLY_VISION_TIMEOUT stops the
+The vision package's window and DPI checks cannot run); a vision call that takes longer than NELLY_VISION_TIMEOUT stops the
 step (needs_review) instead of blocking it. Fakes only: no capture, no input."""
 import importlib.util
 import os
@@ -54,9 +54,9 @@ os.environ["NELLY_VISION_TIMEOUT"] = "abc"
 assert VA.vision_timeout() == 180.0                                 # unreadable -> the default
 os.environ.pop("NELLY_VISION_TIMEOUT")
 
-# 4) a call that timed out must not overwrite the observation of a later call (needs Team 1's package)
-from team1_probe import available as _team1_available
-if _team1_available():
+# 4) a call that timed out must not overwrite the observation of a later call (needs the vision package)
+from vision_probe import available as _vision_available
+if _vision_available():
     import importlib
     VA2 = importlib.reload(VA)
 

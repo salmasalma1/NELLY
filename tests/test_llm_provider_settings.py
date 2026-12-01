@@ -14,7 +14,7 @@ for k in ("NELLY_LLM_API_KEY", "NELLY_LLM_BASE_URL", "NELLY_LLM_MODEL", "DASHSCO
           "NELLY_VERIFIER"):
     os.environ.pop(k, None)
 import types                                                        # noqa: E402
-_no_dotenv = types.ModuleType("dotenv")                             # the real .env must never be read by this test
+_no_dotenv = types.ModuleType("dotenv")                             # The real .env must never be read by this test
 _no_dotenv.load_dotenv = lambda *a, **k: False
 sys.modules["dotenv"] = _no_dotenv
 try:

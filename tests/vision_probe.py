@@ -1,4 +1,4 @@
-"""Safe availability probe for Team 1 imports, including tests that deliberately block them."""
+"""Safe availability probe for the vision package imports, including tests that deliberately block them."""
 import importlib.util
 
 

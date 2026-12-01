@@ -1,6 +1,6 @@
 import os as _o0; _o0.environ.setdefault("NELLY_DRY_RUN", "1")
 """double_click: a decider action that needs an element and may pick a plain-text file row; Safety rates it low
-(and a 'Delete' label still always asks); the Team 1 bridge and the interim adapter know it. Fakes only."""
+(and a 'Delete' label still always asks); the executor bridge and the interim adapter know it. Fakes only."""
 import os
 import sys
 sys.path.insert(0, ".")
@@ -37,7 +37,7 @@ assert "double_click" in A.SUPPORTED
 
 try:
     import contracts                                                # noqa: F401
-    from execution import team1_bridge as B
+    from execution import executor_bridge as B
     call, _ = B.to_tool_call({"action_id": "a1", "action_type": "double_click", "application": "File Explorer",
                               "target_element_id": "e7", "parameters": {}})
     assert call.tool == "double_click_element" and call.target_element_id == "e7"

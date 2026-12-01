@@ -1,7 +1,7 @@
 """
-Boundary check for Team 1's ScreenObservation (v0.3 and v0.4).
+Boundary check for the vision package's ScreenObservation (v0.3 and v0.4).
 v0.4 only ADDS optional fields (UIA and Win32 provenance, per-layer status); nothing we rely on changed.
-Structural only: we check what WE rely on. Team 1 owns the full schema; a failure here is a
+Structural only: we check what WE rely on. The vision package owns the full schema; a failure here is a
 CONTRACT failure on their side of the boundary, not a bug in the orchestrator.
 """
 from typing import Tuple
@@ -40,7 +40,7 @@ def validate_observation(raw) -> Tuple[bool, list]:
             errs.append(f"elements[{i}] bbox_norm is not 4 numbers")
         elif not (0 <= b[0] < b[2] <= 1 and 0 <= b[1] < b[3] <= 1):
             errs.append(f"elements[{i}] bbox_norm not [x1,y1,x2,y2] inside 0..1: {b}")
-        # Team 1: clickable is bool | None (None = not sure). "unknown" is accepted as the same thing.
+        # The vision package: clickable is bool | None (None = not sure). "unknown" is accepted as the same thing.
         if e.get("clickable") not in (True, False, None, "unknown"):
             errs.append(f"elements[{i}] clickable must be true/false/null")
     return (not errs), errs

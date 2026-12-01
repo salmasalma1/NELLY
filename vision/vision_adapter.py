@@ -1,22 +1,22 @@
 """
-The ONE place that touches Team 1's vision package. Everything else in the repo goes through here.
+The ONE place that touches the vision package. Everything else in the repo goes through here.
 
 Contract:
     available() -> bool
     observe(screenshot=None, target=None, allow_vlm=False) -> dict   # a ScreenObservation (v0.3 / v0.4)
         raises on any failure; the caller turns that into needs_review (never a silent fake screen).
     ocr_worker_status() -> dict    # safe diagnostics: backend, started, running, pid (no text, no paths)
-    shutdown()                     # closes Team 1's backends (the OCR worker process); also runs at exit
+    shutdown()                     # closes the vision package's backends (the OCR worker process); also runs at exit
 
 Rules:
-  * the vision package is INSTALLED (pip install), never imported from a folder path
+  * The vision package is INSTALLED (pip install), never imported from a folder path
   * allow_vlm defaults to False: screenshots must not leave the machine unless we say so
   * OCR backend (NELLY_OCR_BACKEND): "inprocess" (default here: PaddleOCR inside this process, as before) or "process"
-    (Team 1's isolated OCR worker, started on the first read and kept alive; needs Team 1's nelly_vision with
-    ocr_process, and by Team 1's default a CUDA Paddle: NELLY_OCR_DEVICE, NELLY_OCR_PYTHON, NELLY_OCR_MODEL_CACHE,
-    NELLY_OCR_STARTUP_TIMEOUT / REQUEST_TIMEOUT / SHUTDOWN_TIMEOUT). Team 1's own default is "process"; ours stays
+    (the isolated OCR worker, started on the first read and kept alive; needs the vision package's nelly_vision with
+    ocr_process, and by the vision package's default a CUDA Paddle: NELLY_OCR_DEVICE, NELLY_OCR_PYTHON, NELLY_OCR_MODEL_CACHE,
+    NELLY_OCR_STARTUP_TIMEOUT / REQUEST_TIMEOUT / SHUTDOWN_TIMEOUT). The vision package's own default is "process"; ours stays
     "inline" so a machine without the CUDA worker keeps working.
-  * fields are returned exactly as Team 1 names them; nothing is renamed or converted here
+  * fields are returned exactly as the vision package names them; nothing is renamed or converted here
 """
 import atexit
 import math
@@ -27,21 +27,21 @@ import threading
 _perceiver = [None]
 _last = [None]                  # the last observation object (the coordinate manager needs it, not a dict)
 _shutdown_registered = [False]
-# Team 1's own names are "inprocess" and "process"; Team 1's Perceiver also reads NELLY_OCR_BACKEND and refuses
+# The vision package's own names are "inprocess" and "process"; the vision package's Perceiver also reads NELLY_OCR_BACKEND and refuses
 # anything else, so "inprocess" is the value to put in .env. "inline" / "paddle" are accepted here only as aliases.
 OCR_BACKENDS = {"inprocess": "inline", "in-process": "inline", "inline": "inline", "paddle": "inline",
                 "process": "process", "subprocess": "process"}
 
 
 class TargetRejected(Exception):
-    """Team 1 refused a click point. `.code` is their reason: stale, window_gone, window_resized, off_screen..."""
+    """The vision package refused a click point. `.code` is their reason: stale, window_gone, window_resized, off_screen..."""
     def __init__(self, message="rejected", code="rejected"):
         super().__init__(message)
         self.code = code
 
 
 def _import_perceiver():
-    """Single import point. If Team 1 renames the package/class, change only these lines."""
+    """Single import point. If the vision package renames the package/class, change only these lines."""
     from nelly_vision import Perceiver          # noqa: PLC0415
     return Perceiver
 
@@ -57,11 +57,11 @@ def available() -> bool:
 
 
 def ocr_backend() -> str:
-    """"inline" (OCR in this process) or "process" (Team 1's worker) from NELLY_OCR_BACKEND; unset = in-process.
-    Accepts Team 1's names ("inprocess", "process"). Anything else is a configuration error."""
+    """"inline" (OCR in this process) or "process" (the OCR worker) from NELLY_OCR_BACKEND; unset = in-process.
+    Accepts the vision package's names ("inprocess", "process"). Anything else is a configuration error."""
     raw = os.getenv("NELLY_OCR_BACKEND", "inprocess").strip().lower() or "inprocess"
     if raw not in OCR_BACKENDS:
-        raise ValueError(f"NELLY_OCR_BACKEND must be 'inprocess' or 'process' (Team 1's names), not {raw!r}")
+        raise ValueError(f"NELLY_OCR_BACKEND must be 'inprocess' or 'process' (the vision package's names), not {raw!r}")
     return OCR_BACKENDS[raw]
 
 
@@ -80,7 +80,7 @@ def _ensure_memory_for_ocr_start() -> None:
 
 
 class _LazySubprocessOcrEngine:
-    """Team 1's isolated OCR worker, owned here (from Team 1's bundle). The worker process starts on the first
+    """The isolated OCR worker, owned here (from the vision package's bundle). The worker process starts on the first
     read, not at import, stays alive across screenshots, and is closed at exit. The memory floor is checked
     before the worker starts or restarts (that is when the models load). A failed worker is restarted once on
     the NEXT observation; the request that failed is not retried."""
@@ -94,7 +94,7 @@ class _LazySubprocessOcrEngine:
         with self._lock:
             if self._engine is None:
                 _ensure_memory_for_ocr_start()
-                from nelly_vision.ocr_process import SubprocessOcrEngine  # noqa: PLC0415  (Team 1)
+                from nelly_vision.ocr_process import SubprocessOcrEngine  # noqa: PLC0415  (the vision package)
                 self._engine = SubprocessOcrEngine(
                     python_executable=os.getenv("NELLY_OCR_PYTHON") or None,
                     device=os.getenv("NELLY_OCR_DEVICE", "cuda"),
@@ -137,7 +137,7 @@ def ocr_worker_status() -> dict:
 
 
 def shutdown():
-    """Close Team 1's backends (the OCR worker process). Safe when vision was never used."""
+    """Close the vision package's backends (the OCR worker process). Safe when vision was never used."""
     perceiver, _perceiver[0], _last[0] = _perceiver[0], None, None
     close = getattr(perceiver, "close", None)
     if callable(close):
@@ -148,7 +148,7 @@ def _get():
     if _perceiver[0] is None:
         Perceiver = _import_perceiver()
         if ocr_backend() == "process":
-            from nelly_vision.config import VisionConfig                  # noqa: PLC0415  (Team 1)
+            from nelly_vision.config import VisionConfig                  # noqa: PLC0415  (the vision package)
             config = VisionConfig()
             _perceiver[0] = Perceiver(config=config, ocr=_LazySubprocessOcrEngine(config))
         else:
@@ -165,7 +165,7 @@ _busy = threading.Lock()         # one perception at a time (the Perceiver holds
 
 
 # --- one long-lived vision thread -------------------------------------------------------------------------
-# Every look (and the warm-up) runs on ONE daemon thread that lives as long as the process. Team 1's UI Automation
+# Every look (and the warm-up) runs on ONE daemon thread that lives as long as the process. The vision package's UI Automation
 # layer uses COM, which is per thread: a new short-lived thread per look crashed the process (COM 0x80010108,
 # access violation). On this thread COM / UI Automation is initialised once, at start, when uiautomation exists.
 _jobs = queue.Queue()
@@ -176,7 +176,7 @@ _thread_lock = threading.Lock()
 def _vision_thread_main():
     com = None
     try:
-        import uiautomation as _auto                                    # noqa: PLC0415  (Team 1's UIA package)
+        import uiautomation as _auto                                    # noqa: PLC0415  (the vision package's UIA package)
         com = _auto.UIAutomationInitializerInThread()
         com.__enter__()
     except Exception:                                                   # noqa: BLE001  (not Windows / not installed)
@@ -213,7 +213,7 @@ _warm = {"started": False, "done": False}
 
 
 def warmup() -> bool:
-    """Load Team 1's models before the first real look (the first look costs about 16 s more than the others).
+    """Load the vision package's models before the first real look (the first look costs about 16 s more than the others).
 
     It looks at a small blank picture, never at the screen, and it stores nothing (`_last` stays empty), so no
     click point can ever come from it. Any failure is swallowed: the first real look reports its own errors.
@@ -303,7 +303,7 @@ def _observe_once(screenshot=None, target=None, allow_vlm: bool = False, gen=Non
     p = _get()
     if screenshot is None:
         # NELLY_CAPTURE=window: only the foreground window is read (smaller picture = a much faster OCR).
-        # Team 1's capture_window keeps the crop origin, so points still map back to the screen; it falls back
+        # The vision package's capture_window keeps the crop origin, so points still map back to the screen; it falls back
         # to the whole screen by itself when the window has no readable bounds.
         use_window = os.getenv("NELLY_CAPTURE", "").lower() == "window" and hasattr(_cap, "capture_window")
         image, screen, window = _cap.capture_window() if use_window else capture_screen()
@@ -312,7 +312,7 @@ def _observe_once(screenshot=None, target=None, allow_vlm: bool = False, gen=Non
     kwargs = dict(target=target, screen=screen, window=window, screenshot_id=new_screenshot_id(),
                   allow_vlm=allow_vlm)
     if screenshot is None and _accepts_source(p):
-        # Team 1's newer Perceiver marks every observation "offline_image" unless the caller says it came from a
+        # The vision package's newer Perceiver marks every observation "offline_image" unless the caller says it came from a
         # live capture, and its CoordinateManager then refuses to turn any box into a click point.
         kwargs["source"] = "live_capture"
     res = p.perceive_detailed(image, **kwargs)
@@ -325,7 +325,7 @@ def _observe_once(screenshot=None, target=None, allow_vlm: bool = False, gen=Non
         raise ValueError(f"expected ScreenObservation {' or '.join(SUPPORTED_MAJOR_MINOR)}, "
                          f"got schema_version={data.get('schema_version')!r}")
     # what the coordinate manager needs later to turn a box into a click point
-    grounding = getattr(res, "grounding", None)          # F3: Team 1's own answer for `target`, when it gives one
+    grounding = getattr(res, "grounding", None)          # F3: the vision package's own answer for `target`, when it gives one
     if gen is not None and gen != _gen[0]:
         return data                                      # this call timed out and a newer one started: keep _last
     _last[0] = {"observation": obs, "screen": screen, "window": window, "screenshot_id": data.get("screenshot_id"),
@@ -334,22 +334,22 @@ def _observe_once(screenshot=None, target=None, allow_vlm: bool = False, gen=Non
 
 
 def last_grounding():
-    """Team 1's GroundingResult (as a dict) for the target of the last observe() call, or None."""
+    """The vision package's GroundingResult (as a dict) for the target of the last observe() call, or None."""
     last = _last[0]
     return (last or {}).get("grounding")
 
 
 def resolve_point(element_id, bbox_norm, observation_id=None):
     """
-    (x, y) screen pixels for ONE element, from Team 1's CoordinateManager.resolve_target_point().
+    (x, y) screen pixels for ONE element, from the vision package's CoordinateManager.resolve_target_point().
     Uses the last observation seen by observe() (kept in _last). Never computes pixels from the box itself.
-    Must raise TargetRejected(code=...) when Team 1 refuses (stale, window_gone, window_resized, off_screen...).
+    Must raise TargetRejected(code=...) when the vision package refuses (stale, window_gone, window_resized, off_screen...).
 
-    Team 1: CoordinateManager().resolve_target_point(obs, element_id=None, *, bbox_norm=None, anchor=None,
+    The vision package: CoordinateManager().resolve_target_point(obs, element_id=None, *, bbox_norm=None, anchor=None,
     now=None) -> ScreenPoint (virtual-desktop physical px). element_id wins over bbox_norm when both are given.
     Their codes: dpi_unaware, stale (default max age 15 s from obs.captured_at), unknown_element, no_target,
     invalid_bbox, frame_mismatch, window_gone, window_minimized, window_resized, off_screen, off_window.
-    Ours (no Team 1 call made): no_observation, observation_mismatch.
+    Ours (no the vision package call made): no_observation, observation_mismatch.
     """
     last = _last[0]
     if last is None:
@@ -359,8 +359,8 @@ def resolve_point(element_id, bbox_norm, observation_id=None):
                              f"({last['screenshot_id']!r}): re-perceive", code="observation_mismatch")
     from nelly_vision import CoordinateManager, TargetRejected as VisionRejected   # noqa: PLC0415
     try:
-        # 15 s is Team 1's default. A human approval or a slow model between "look" and "click" can exceed it;
-        # raise it for a test with NELLY_MAX_OBS_AGE (window moves/resizes are still checked by Team 1).
+        # 15 s is the vision package's default. A human approval or a slow model between "look" and "click" can exceed it;
+        # raise it for a test with NELLY_MAX_OBS_AGE (window moves/resizes are still checked by the vision package).
         max_age = float(os.getenv("NELLY_MAX_OBS_AGE", "15"))
         point = CoordinateManager(max_age_s=max_age).resolve_target_point(
             last["observation"], element_id, bbox_norm=bbox_norm)

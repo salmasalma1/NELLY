@@ -1,7 +1,7 @@
 """
-Vision adapter — the orchestrator side of the Team 1 vision boundary.
+Vision adapter — the orchestrator side of the vision package boundary.
 
-The contract is Team 1's ScreenObservation (v0.3). We do NOT rename its fields or convert its boxes:
+The contract is the vision package's ScreenObservation (v0.3). We do NOT rename its fields or convert its boxes:
 elements keep their own names (`id`, `type`, `text`, `bbox_norm` = [x1, y1, x2, y2] as 0..1 fractions
 of the screenshot, `confidence`, `clickable` = True | False | None (None = not sure), `source`, `provenance`...).
 
@@ -12,7 +12,7 @@ What this module adds is only ours:
   3. `to_prompt(ctx)`: a compact table of the screen for the LLM.
   4. `fake_observation(app)`: a screen that is NOT real, always labelled as fake.
 
-Click POINTS are never computed from a box here. They come from Team 1's
+Click POINTS are never computed from a box here. They come from the vision package's
 CoordinateManager.resolve_target_point() on the executor side.
 """
 import os
@@ -29,9 +29,9 @@ def _top_n() -> int:
 
 TOP_N = _top_n()
 
-# Element types Team 1's contract allows (v0.3).
+# Element types the vision package's contract allows (v0.3).
 ELEMENT_TYPES = ("text", "icon", "button", "input", "checkbox", "link", "menu_item", "tab", "image", "other")
-# `clickable` can be None (Team 1: not sure; the string "unknown" is treated the same). We may TRY these types anyway, because
+# `clickable` can be None (the vision package: not sure; the string "unknown" is treated the same). We may TRY these types anyway, because
 # controls of these kinds are meant to be pressed; Verify checks the screen afterwards.
 INTERACTIVE_TYPES = ("button", "link", "input", "checkbox", "menu_item", "tab")
 
@@ -55,7 +55,7 @@ def is_usable(el: dict) -> bool:
         return True
     if c is False:
         return False
-    # None or "unknown": no evidence either way; the kind (Team 1's type, or Windows' control type) decides
+    # None or "unknown": no evidence either way; the kind (the vision package's type, or Windows' control type) decides
     return element_kind(el) in INTERACTIVE_TYPES
 
 
@@ -68,8 +68,8 @@ UIA_KINDS = {"button": "button", "splitbutton": "button", "edit": "input", "comb
 
 
 def element_kind(el: dict) -> str:
-    """The element's kind: Team 1's `type` when it is specific, otherwise Windows' UIA control type, otherwise
-    Team 1's type as it is ("icon", "other", ...)."""
+    """The element's kind: the vision package's `type` when it is specific, otherwise Windows' UIA control type, otherwise
+    the vision package's type as it is ("icon", "other", ...)."""
     t = str(el.get("type") or "")
     if t in INTERACTIVE_TYPES or t == "text":
         return t
@@ -92,7 +92,7 @@ _AR_ACTION = {"اضغط", "انقر", "اكتب", "افتح", "اختر", "اح�
 
 
 def _norm_text(s) -> str:
-    """Unicode-aware lower case; Arabic diacritics and tatweel removed, alef/yaa variants unified (from Team 1)."""
+    """Unicode-aware lower case; Arabic diacritics and tatweel removed, alef/yaa variants unified (adapted from the vision and execution code)."""
     import re
     import unicodedata
     value = unicodedata.normalize("NFKC", str(s or "")).casefold()
@@ -127,7 +127,7 @@ def matches_target(el: dict, target: Optional[str]) -> bool:
 
 def usable_for(el: dict, target: Optional[str] = None, any_text: bool = False) -> bool:
     """is_usable(), plus: a `text` element with clickable=None is usable when its text matches the target
-    (Team 1 often returns a control's label only as OCR text, e.g. a menu bar line). any_text=True (double click):
+    (the vision package often returns a control's label only as OCR text, e.g. a menu bar line). any_text=True (double click):
     a file or folder row is read as plain text, and the model picks it by looking, so any text element whose
     clickable is not False is accepted; the target guard, Safety and Verify still apply."""
     if is_usable(el):
@@ -208,7 +208,7 @@ def assess_quality(obs: dict, elements: list) -> dict:
 def normalize(obs: Optional[dict], source: str = "nelly_vision", target: Optional[str] = None) -> dict:
     """
     ScreenObservation (as a plain dict) -> the context the worker and the decider read.
-    Elements are Team 1's own dicts, untouched, only ordered and cut to the top N for the model's prompt;
+    Elements are the vision package's own dicts, untouched, only ordered and cut to the top N for the model's prompt;
     `all_elements` keeps the full list, which is what grounding searches. With a `target`, the elements whose
     text matches it come first, so they are always among the N the model sees.
     Never raises: anything that is not an observation becomes needs_review.
@@ -218,7 +218,7 @@ def normalize(obs: Optional[dict], source: str = "nelly_vision", target: Optiona
 
     raw = obs.get("elements") if isinstance(obs.get("elements"), list) else []
     elements = [e for e in raw if isinstance(e, dict)]
-    # target matches first, then usable, then the most confident; ties keep Team 1's reading order
+    # target matches first, then usable, then the most confident; ties keep the vision package's reading order
     ranked = sorted(enumerate(elements), key=lambda p: (not matches_target(p[1], target),
                                                        not usable_for(p[1], target),
                                                        -_conf(p[1].get("confidence")), p[0]))
@@ -276,7 +276,7 @@ def failed_context(reason: str, source: str = "nelly_vision") -> dict:
 def fake_observation(app: str, target: str = "button") -> dict:
     """
     A ScreenObservation-shaped screen that is NOT real. It exists so the rest of the system can be
-    exercised without Team 1's vision, and it says so everywhere: the detector is "fake" and a
+    exercised without the vision package, and it says so everywhere: the detector is "fake" and a
     warning is attached. Never mistake it for a real screen.
     """
     return {
@@ -289,7 +289,7 @@ def fake_observation(app: str, target: str = "button") -> dict:
             "confidence": 0.82, "clickable": True, "source": "fast",
         }],
         "confidence": 0.82,
-        "warnings": ["FAKE SCREEN: not real perception (Team 1 vision is not installed)"],
+        "warnings": ["FAKE SCREEN: not real perception (the vision package is not installed)"],
         "perception": {"detector": "fake"},
         "vlm_used": False,
     }
@@ -299,7 +299,7 @@ def fake_observation(app: str, target: str = "button") -> dict:
 
 def rerank(ctx: dict, goal_text: str, limit: Optional[int] = None) -> dict:
     """The elements the model will see, most relevant to the goal first: more words shared with the goal text
-    (sub-goal, done-when, hints) first, then usable, then the most confident; ties keep Team 1's order.
+    (sub-goal, done-when, hints) first, then usable, then the most confident; ties keep the vision package's order.
     Works on all_elements, so something that was cut earlier can come back. Returns a new context."""
     if not isinstance(ctx, dict):
         return ctx
@@ -313,7 +313,7 @@ def rerank(ctx: dict, goal_text: str, limit: Optional[int] = None) -> dict:
 
 
 def to_prompt(ctx: Optional[dict], limit: int = TOP_N) -> str:
-    """Compact screen text for the LLM: one line per element, ids exactly as Team 1 numbered them."""
+    """Compact screen text for the LLM: one line per element, ids exactly as the vision package numbered them."""
     if not isinstance(ctx, dict):
         return "no screen"
     q = ctx.get("quality") if isinstance(ctx.get("quality"), dict) else {}
@@ -346,7 +346,7 @@ def to_prompt(ctx: Optional[dict], limit: int = TOP_N) -> str:
                      f"conf={e.get('confidence')} clickable={e.get('clickable')}"
                      + (" " + " ".join(uia) if uia else ""))
     g = ctx.get("grounding") or {}
-    if g.get("element_id"):                                   # F3: Team 1's own answer for the target
+    if g.get("element_id"):                                   # F3: the vision package's own answer for the target
         lines.append(f"vision grounding for {g.get('target')!r}: {g['element_id']} ({g.get('status')}, "
                      f"confidence {g.get('confidence')})")
     if ctx.get("warnings"):

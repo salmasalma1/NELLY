@@ -1,6 +1,6 @@
-"""Team 1's executor-path hardening (taken from their bundle): exact observation binding, call_id must match,
+"""Executor-path hardening (adapted from the vision and execution code): exact observation binding, call_id must match,
 strict parameters, more protected programs, supported_actions(), and stale plan nodes are never dispatched.
-Offline: fakes only; the Team 1 ToolCall checks run only when Team 1's package is installed."""
+Offline: fakes only; the vision package ToolCall checks run only when the vision package is installed."""
 import os
 import sys
 import types
@@ -8,8 +8,8 @@ sys.path.insert(0, ".")
 os.environ["NELLY_DRY_RUN"] = "1"
 os.environ.pop("NELLY_LIVE_INPUT", None)
 
-from execution import desktop_adapter, team1_bridge as B         # noqa: E402
-from execution.team1 import apps                                 # noqa: E402
+from execution import desktop_adapter, executor_bridge as B         # noqa: E402
+from execution.desktop import apps                                 # noqa: E402
 
 # 1) each executor says which actions it really implements
 assert "click" in desktop_adapter.supported_actions() and "open_app" in desktop_adapter.supported_actions()
@@ -19,7 +19,7 @@ assert set(B.supported_actions()) == set(B.TOOLS)
 for p in ("python.exe", "pythonw.exe", "wsl.exe", "bash.exe", "wt.exe", "powershell_ise.exe", "cmd.exe"):
     assert p in apps.PROTECTED_PROCESSES, p
 
-# 3) a Team 1 result for a DIFFERENT call is never reported as success
+# 3) a vision package result for a DIFFERENT call is never reported as success
 req = {"action_id": "a1", "task_id": "t", "action_type": "click", "application": "Notepad"}
 ok_other = types.SimpleNamespace(status="ok", call_id="zzz", error=None, tool="click_element", screen_point=None)
 r = B.from_action_result(req, ok_other, 0.0, True)
@@ -41,14 +41,14 @@ assert B._observation({**req, "observation_id": "s1"})[1][0] == "observation_mis
 assert B._observation({**req, "observation_id": "s7", "target_element_id": "e1"}) == (obs, None)
 vision_adapter._last[0] = None
 
-# 5) strict parameters (needs Team 1's ToolCall)
-def _team1():
+# 5) strict parameters (needs the vision package's ToolCall)
+def _vision_installed():
     import importlib.util
     try:
         return bool(importlib.util.find_spec("contracts") and importlib.util.find_spec("nelly_vision"))
     except (ImportError, ValueError):
         return False
-if _team1():
+if _vision_installed():
     def code(r):
         try:
             B.to_tool_call(r)
@@ -75,4 +75,4 @@ assert called == [] and out["last_sub_result"]["status"] == "needs_review" and o
 v = V.verify_step_node({**state, **out})
 assert v["status"] == "escalate" and "superseded" in v["escalation_reason"], v
 assert called == []
-print("test_executor_hardening OK" + ("" if _team1() else " (ToolCall checks skipped: Team 1 not installed)"))
+print("test_executor_hardening OK" + ("" if _vision_installed() else " (ToolCall checks skipped: the vision package not installed)"))

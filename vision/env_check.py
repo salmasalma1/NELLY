@@ -6,7 +6,7 @@ Read-only start-up checks for the vision side (F6). Nothing here starts a model 
     ensure_memory_for_ocr()              # raises MemoryError below the safe level: OCR is never started then
 
 Why: with too little free memory PaddleOCR crashed the whole Python process (access violation, exit 139), and
-without NELLY_DETECTOR_WEIGHTS Team 1's vision silently falls back to weak edge proposals.
+without NELLY_DETECTOR_WEIGHTS the vision package silently falls back to weak edge proposals.
 """
 import os
 from typing import Optional
@@ -53,7 +53,7 @@ def memory_warning() -> Optional[str]:
 def detector_warning() -> Optional[str]:
     path = os.getenv("NELLY_DETECTOR_WEIGHTS")
     if not path:
-        return ("NELLY_DETECTOR_WEIGHTS is not set: Team 1's vision uses its default path and, if that file is "
+        return ("NELLY_DETECTOR_WEIGHTS is not set: the vision package uses its default path and, if that file is "
                 "missing, falls back to weak edge proposals instead of the trained detector")
     if not os.path.exists(path):
         return f"NELLY_DETECTOR_WEIGHTS points to a file that was not found ({os.path.basename(path)})"

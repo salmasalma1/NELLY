@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:nelly:contracts:04_securityevent",
   "title": "NELLY SecurityEvent",
-  "description": "Security and audit event produced by Team 3.",
+  "description": "Security and audit event produced by the safety module.",
   "type": "object",
   "required": [
     "event_id",

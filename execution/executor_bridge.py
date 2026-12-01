@@ -1,28 +1,28 @@
 """
-Bridge to Team 1's executor (execution/team1/). Translation only: no executor logic lives here.
+Bridge to the desktop executor (execution/desktop/). Translation only: no executor logic lives here.
 
     execute(request: dict) -> dict      # request = our 03_ExecutionRequest, result = our 04_ExecutionResult
     live_requested() -> bool            # same switch as execution/desktop_adapter.py
 
-Our request  -> Team 1's ToolCall:
+Our request  -> the desktop executor's ToolCall:
     action_id          -> call_id (the result's action_id is ALWAYS the request's action_id)
     action_type        -> tool     (click -> click_element, type -> type_text, press -> press_keys, open_app -> open_app)
     parameters         -> args     (text / clear_first, keys, app -> name)
     target_element_id  -> target_element_id
-    application        -> app      (Team 1 refuses click / type / press without one: no_application)
+    application        -> app      (the desktop executor refuses click / type / press without one: no_application)
 
-Team 1's ActionResult -> our result (status words from our 04 schema, so the worker treats refusals as failures):
+The desktop executor's ActionResult -> our result (status words from our 04 schema, so the worker treats refusals as failures):
     ok -> success, blocked -> blocked (+ reject_code), skipped -> cancelled, error -> failed (executor_error)
-    reject_code is the code before the first ':' in Team 1's error, e.g. "wrong_window: focus_guard: ...".
-    It is returned at the top level and in output.reject_code (where the worker reads it); Team 1's own
+    reject_code is the code before the first ':' in the desktop executor's error, e.g. "wrong_window: focus_guard: ...".
+    It is returned at the top level and in output.reject_code (where the worker reads it); the desktop executor's own
     status and fields go into `evidence`. Typed text is never written to the result.
 
-DRY RUN IS THE DEFAULT: Team 1's DryRunExecutor runs unless NELLY_LIVE_INPUT=1 (and NELLY_DRY_RUN is not set).
-Only then is Team 1's DesktopExecutor used, and it checks NELLY_LIVE_INPUT again itself.
+DRY RUN IS THE DEFAULT: the desktop executor's DryRunExecutor runs unless NELLY_LIVE_INPUT=1 (and NELLY_DRY_RUN is not set).
+Only then is the desktop executor's DesktopExecutor used, and it checks NELLY_LIVE_INPUT again itself.
 
-Needs Team 1's vision package (contracts, nelly_vision). This module imports neither at import time; without them
-execute() returns a failed result (reject_code team1_unavailable) and require() stops the program with a clear
-message. Nothing else in delegator imports this module unless NELLY_EXECUTOR=team1.
+Needs the vision package (contracts, nelly_vision). This module imports neither at import time; without them
+execute() returns a failed result (reject_code executor_unavailable) and require() stops the program with a clear
+message. Nothing else in delegator imports this module unless NELLY_EXECUTOR=desktop.
 """
 import importlib.util
 import os
@@ -34,25 +34,25 @@ from graph import control
 TOOLS = {"click": "click_element", "double_click": "double_click_element", "type": "type_text", "press": "press_keys", "scroll": "scroll", "open_app": "open_app"}
 SUPPORTED = tuple(TOOLS)
 STATUS = {"ok": "success", "blocked": "blocked", "skipped": "cancelled", "error": "failed"}
-STRATEGY = {True: "team1_dryrun", False: "team1_desktop"}
-TEAM1_PACKAGES = ("contracts", "nelly_vision")
-TEAM1_MISSING = "NELLY_EXECUTOR=team1 needs Team 1's vision package (contracts, nelly_vision) installed"
+STRATEGY = {True: "desktop_executor_dryrun", False: "desktop_executor"}
+VISION_PACKAGES = ("contracts", "nelly_vision")
+EXECUTOR_MISSING = "NELLY_EXECUTOR=desktop needs the vision package (contracts, nelly_vision) installed"
 
 _executors = {}                 # one instance of each, created on first use (the desktop one remembers launches)
 
 
 def supported_actions() -> tuple[str, ...]:
-    """Actions with an actual Team 1 ToolCall translation."""
+    """Actions with an actual desktop-executor ToolCall translation."""
     return SUPPORTED
 
 
-class Team1Unavailable(SystemExit):
+class DesktopExecutorUnavailable(SystemExit):
     """Raised by require(). A SystemExit, so the program stops with just the message, not a traceback."""
 
 
 def available() -> bool:
-    """Team 1's packages can be imported here. Looks only (find_spec), imports nothing."""
-    for name in TEAM1_PACKAGES:
+    """The vision packages can be imported here. Looks only (find_spec), imports nothing."""
+    for name in VISION_PACKAGES:
         try:
             if importlib.util.find_spec(name) is None:
                 return False
@@ -62,9 +62,9 @@ def available() -> bool:
 
 
 def require() -> None:
-    """Stop with a clear message when Team 1's vision package is missing (used by the NELLY_EXECUTOR switch)."""
+    """Stop with a clear message when the vision package is missing (used by the NELLY_EXECUTOR switch)."""
     if not available():
-        raise Team1Unavailable(TEAM1_MISSING)
+        raise DesktopExecutorUnavailable(EXECUTOR_MISSING)
 
 
 def live_requested() -> bool:
@@ -74,7 +74,7 @@ def live_requested() -> bool:
 
 
 class _ControlStop(threading.Event):
-    """Team 1 checks stop.is_set() before every input event; our stop switch is graph.control. One flag for both."""
+    """The desktop executor checks stop.is_set() before every input event; our stop switch is graph.control. One flag for both."""
     def is_set(self):
         return super().is_set() or control.cancelled()
 
@@ -96,17 +96,17 @@ def _executor(dry: bool):
     key = "dry" if dry else "desktop"
     if key not in _executors:
         if dry:
-            from execution.team1.executor_dryrun import DryRunExecutor        # noqa: PLC0415
+            from execution.desktop.executor_dryrun import DryRunExecutor        # noqa: PLC0415
             _executors[key] = DryRunExecutor()
         else:
-            from execution.team1.executor_desktop import DesktopExecutor      # noqa: PLC0415
-            _executors[key] = DesktopExecutor(coords=_coords())               # F7: our age limit, Team 1's rule
+            from execution.desktop.executor_desktop import DesktopExecutor      # noqa: PLC0415
+            _executors[key] = DesktopExecutor(coords=_coords())               # F7: our age limit, the desktop executor's rule
     return _executors[key]
 
 
 def _result(req, status, t0, dry, *, reject_code=None, error=None, evidence=None):
     output = {"dry_run": bool(dry and status == "success"), "reject_code": reject_code}
-    ev = {"executor": "team1", "mode": "dry_run" if dry else "live"}
+    ev = {"executor": "desktop", "mode": "dry_run" if dry else "live"}
     ev.update(evidence or {})
     if ev.get("screen_point") is not None:
         output["screen_point"] = list(ev["screen_point"])
@@ -117,14 +117,14 @@ def _result(req, status, t0, dry, *, reject_code=None, error=None, evidence=None
 
 
 def to_tool_call(req: dict):
-    """Translate and validate the frozen request before constructing Team 1's ToolCall."""
+    """Translate and validate the frozen request before constructing the desktop executor's ToolCall."""
     from contracts import ToolCall
     if not isinstance(req, dict):
         raise ValueError("bad_request", "request must be an object")
     action = str(req.get("action_type") or "").lower()
     tool = TOOLS.get(action)
     if tool is None:
-        raise ValueError("unsupported_action", f"{action!r} has no Team 1 tool ({sorted(TOOLS)})")
+        raise ValueError("unsupported_action", f"{action!r} has no desktop-executor tool ({sorted(TOOLS)})")
     if not req.get("action_id"):
         raise ValueError("bad_request", "the request has no action_id")
     params = req.get("parameters") or {}
@@ -172,7 +172,7 @@ def to_tool_call(req: dict):
         call = ToolCall(call_id=str(req["action_id"]), tool=tool, args=args,
                         target_element_id=req.get("target_element_id"))
     except Exception as exc:  # noqa: BLE001
-        raise ValueError("bad_request", f"not a valid Team 1 ToolCall: {type(exc).__name__}") from None
+        raise ValueError("bad_request", f"not a valid desktop-executor ToolCall: {type(exc).__name__}") from None
     return call, app
 
 
@@ -196,14 +196,14 @@ def _observation(req: dict):
     last_box = getattr(vision_adapter, "_last", None)
     last = last_box[0] if isinstance(last_box, (list, tuple)) and last_box else None
     if not isinstance(last, dict):
-        return None, ("observation_mismatch", "there is no current Team 1 observation to bind")
+        return None, ("observation_mismatch", "there is no current vision observation to bind")
     last_id = last.get("screenshot_id")
     if oid != last_id:
         return None, ("observation_mismatch", f"observation {oid!r} is not the last one seen: re-perceive")
     obs = last.get("observation")
     obs = obs.model_dump(mode="json") if hasattr(obs, "model_dump") else obs
     if not isinstance(obs, dict):
-        return None, ("observation_mismatch", "the last Team 1 observation payload is invalid")
+        return None, ("observation_mismatch", "the last vision observation payload is invalid")
     if target_id and not any(isinstance(e, dict) and e.get("id") == target_id
                              for e in (obs.get("elements") or [])):
         return None, ("no_target_element", f"target {target_id!r} is not in the last observation")
@@ -211,24 +211,24 @@ def _observation(req: dict):
 
 
 def from_action_result(req: dict, res, t0: float, dry: bool) -> dict:
-    """Do not report success unless Team 1 returned the exact call_id we dispatched."""
-    team1 = getattr(res, "status", None)
+    """Do not report success unless the desktop executor returned the exact call_id we dispatched."""
+    reported = getattr(res, "status", None)
     returned_id = getattr(res, "call_id", None)
     matches = returned_id == str(req.get("action_id"))
     error = getattr(res, "error", None)
     code = None
     if not matches:
-        code, team1 = "result_mismatch", "error"
-        error = f"Team 1 result call_id {returned_id!r} does not match request action_id {req.get('action_id')!r}"
+        code, reported = "result_mismatch", "error"
+        error = f"the desktop executor result call_id {returned_id!r} does not match request action_id {req.get('action_id')!r}"
         status = "failed"
     else:
-        status = STATUS.get(team1, "failed")
-        if team1 == "blocked":
+        status = STATUS.get(reported, "failed")
+        if reported == "blocked":
             code = (error or "").split(":", 1)[0].strip() or "blocked"
-        elif team1 == "error" or team1 not in STATUS:
+        elif reported == "error" or reported not in STATUS:
             code = "executor_error"
     point = getattr(res, "screen_point", None)
-    evidence = {"team1_status": team1, "call_id": returned_id, "tool": getattr(res, "tool", None),
+    evidence = {"executor_status": reported, "call_id": returned_id, "tool": getattr(res, "tool", None),
                 "before_id": getattr(res, "before_id", None), "after_id": getattr(res, "after_id", None),
                 "target_element_id": getattr(res, "target_element_id", None),
                 "screen_point": list(point) if point else None, "call_id_matches": matches}
@@ -239,7 +239,7 @@ def execute(req: dict) -> dict:
     t0 = time.time()
     dry = not live_requested()
     if not available():
-        return _result(req, "failed", t0, dry, reject_code="team1_unavailable", error=TEAM1_MISSING)
+        return _result(req, "failed", t0, dry, reject_code="executor_unavailable", error=EXECUTOR_MISSING)
     if control.cancelled():
         return _result(req, "cancelled", t0, dry, error="stopped before acting")
     try:

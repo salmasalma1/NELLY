@@ -6,7 +6,7 @@ time_breakdown: where does the time go, the VISION or the MODEL? No task, no cli
 
 It looks at your REAL screen (private: nothing is saved and no text is printed), then asks the model a tiny question
 shaped like the agent's own (one JSON object). It prints seconds per look (first one includes model loading),
-Team 1's own stage timings when they give them, and seconds per model call. One agent cycle is about
+The vision package's own stage timings when they give them, and seconds per model call. One agent cycle is about
 one look + one model call (+ one more look after the action).
 Stop with Ctrl+C. The key and the screen text are never printed.
 """

@@ -193,7 +193,7 @@ def ensure_store_path():
 
 
 def vision_identity():
-    """Whose vision is actually running: Team 1's installed package, or our labelled FAKE screen."""
+    """Whose vision is actually running: the installed package, or our labelled FAKE screen."""
     try:
         from vision import vision_adapter
         if not vision_adapter.available():
@@ -294,7 +294,7 @@ def run_agent(real: bool):
     print(f"  vision  : {v_kind}" + (f"  <- {v_file}" if v_file else ""))
     if v_kind != "nelly_vision":
         print("            (the vision package is NOT installed -> the worker sees a labelled FAKE")
-        print("             screen. Nothing of Team 1's code was exercised.)")
+        print("             screen. Nothing of the vision package's code was exercised.)")
 
     # The backend decides the file, not us: the store resolves BASE_DIR/agent.db itself.
     be = audit._load()

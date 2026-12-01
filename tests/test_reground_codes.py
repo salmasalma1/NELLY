@@ -1,5 +1,5 @@
 import os as _o0; _o0.environ.setdefault("NELLY_DRY_RUN", "1")  # tests never move the real mouse
-"""wrong_window (Team 1's focus guard) is a regrounding refusal, like stale: the worker reports needs_regrounding,
+"""wrong_window (the desktop executor's focus guard) is a regrounding refusal, like stale: the worker reports needs_regrounding,
 not failed. Fakes only: fake screen, fake model, fake executor; nothing is clicked or typed."""
 import os
 import sys

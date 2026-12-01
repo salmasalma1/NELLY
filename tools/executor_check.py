@@ -1,7 +1,7 @@
 """
 Executor check WITHOUT vision: does our interim executor really move the mouse / type / open an app on THIS machine?
 
-It replaces Team 1's point resolver with a fixed pixel, so a failure here is NOT a vision problem.
+It replaces the vision package's point resolver with a fixed pixel, so a failure here is NOT a vision problem.
   python tools/executor_check.py                 # dry run: prints what it WOULD do
   set NELLY_LIVE_INPUT=1  (Windows)              # real input; each step asks y/n first
   python tools/executor_check.py --x 800 --y 500 # where the test click goes (default: screen centre)

@@ -54,7 +54,7 @@ def backend_name() -> str:
 def _bbox_json(bbox_norm) -> Optional[str]:
     if not bbox_norm or len(bbox_norm) != 4:
         return None
-    return json.dumps([round(float(v), 4) for v in bbox_norm])   # Team 1 format [x1, y1, x2, y2] everywhere
+    return json.dumps([round(float(v), 4) for v in bbox_norm])   # The vision package format [x1, y1, x2, y2] everywhere
 
 
 def _fill_missing_rows(db_path: str, checkpoint_id: str, state: dict) -> dict:
@@ -105,7 +105,7 @@ def _fill_missing_rows(db_path: str, checkpoint_id: str, state: dict) -> dict:
 
 def _write_actions(db_path: str, checkpoint_id: str, state: dict) -> int:
     """
-    Action-level rows. The `actions` table is new (requested from Team 3); until it exists in
+    Action-level rows. The `actions` table is new (requested from the storage module); until it exists in
     the store this does nothing, and the same rows still travel in the state blob.
     Each action_id is written once, however many checkpoints carry it.
     """

@@ -8,7 +8,7 @@ def req(action="click", app="Notepad", **k):
     return {"action_id": "a1", "task_id": "t", "action_type": action, "application": app,
             "risk_level": sp.classify(action)[0], "reversible": True, "parameters": {}, **k}
 
-# 1) vocabulary = Team 3's frozen schema; legacy spellings are mapped and flagged; unknown fails closed
+# 1) vocabulary = the safety module's frozen schema; legacy spellings are mapped and flagged; unknown fails closed
 assert sp.normalize_decision({"decision": "denied"})["decision"] == "rejected"
 d = sp.normalize_decision({"decision": "needs_approval"}); assert d["decision"] == "needs_user_approval" and d["normalized_from"] == "needs_approval"
 assert sp.normalize_decision({"decision": "allow"})["decision"] == "approved"
@@ -54,7 +54,7 @@ assert sp._approver[0] is None                                                  
 # 5) the proposal hash follows the request: a changed request has a different hash
 a = req("click"); h = sp.proposal_hash(a); a["parameters"] = {"text": "x"}; assert sp.proposal_hash(a) != h
 
-# 6) Team 3's module: used, normalized, and a crash fails closed
+# 6) the safety module: used, normalized, and a crash fails closed
 mod = types.ModuleType("fake_safety"); mod.check = lambda r: {"decision": "allow", "policy_id": "p1"}; sys.modules["fake_safety"] = mod
 os.environ["NELLY_SAFETY_MODULE"] = "fake_safety"; sp.reset(); r = sp.get_safety().check(req("click"))
 assert r["decision"] == "approved" and r["mock"] is False and r["normalized_from"] == "allow" and r["policy_id"] == "p1"

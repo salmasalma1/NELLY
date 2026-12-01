@@ -82,7 +82,7 @@ def main(argv=None) -> int:
     try:
         pt = vision_adapter.resolve_point(el.get("id"), el.get("bbox_norm"), raw.get("screenshot_id"))
     except vision_adapter.TargetRejected as e:
-        print(f"\n 3. POINT    REFUSED by Team 1's coordinate manager: code={e.code}  ({e})")
+        print(f"\n 3. POINT    REFUSED by the vision package's coordinate manager: code={e.code}  ({e})")
         return 0
     except Exception as e:                                    # noqa: BLE001
         print(f"\n 3. POINT    FAIL: {type(e).__name__}: {e}")

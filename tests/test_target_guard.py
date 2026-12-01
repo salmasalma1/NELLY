@@ -59,10 +59,10 @@ A.desktop_adapter = types.SimpleNamespace(
 A.run_app_subgraph("Notepad", "click field", ["click the field"], "t", flag="x", max_actions=1)
 assert len(calls) == 1 and calls[0]["target_element_id"] == "e1", calls
 
-# 4) the Team 1 bridge refuses it too (product code, not only the worker), when Team 1's contracts exist
-from team1_probe import available as _team1_available
-if _team1_available():
-    from execution import team1_bridge as B
+# 4) the executor bridge refuses it too (product code, not only the worker), when the vision package's contracts exist
+from vision_probe import available as _vision_available
+if _vision_available():
+    from execution import executor_bridge as B
     obs = {"screenshot_id": "s1", "window": WIN, "screen": SCREEN, "elements": [INSIDE, OUTSIDE]}
     out = B.execute({"action_id": "a1", "task_id": "t", "action_type": "click", "application": "Notepad",
                      "parameters": {}, "target_element_id": "e2", "observation": obs})
