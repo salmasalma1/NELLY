@@ -82,9 +82,9 @@ copy .env.example .env
 notepad .env
 ```
 
-Fill in `NELLY_LLM_API_KEY`, `NELLY_LLM_BASE_URL` and `NELLY_LLM_MODEL`, and set `NELLY_OMNIPARSER_V3_WEIGHTS` to
-where you saved `best.pt` (or put the file at `models\omniparser_v3\best.pt` inside the clone and leave the line
-out). `.env` is git-ignored: never commit it or paste the key anywhere.
+Fill in `NELLY_LLM_API_KEY`, `NELLY_LLM_BASE_URL` and `NELLY_LLM_MODEL`. Put `best.pt` at
+`models\omniparser_v3\best.pt` inside the clone (create the folders; git ignores them) and no path is needed;
+if you keep it somewhere else, uncomment `NELLY_OMNIPARSER_V3_WEIGHTS` and set the real path. `.env` is git-ignored: never commit it or paste the key anywhere.
 
 For Arabic in PowerShell, run once per window: `chcp 65001` and `$env:PYTHONUTF8 = "1"`.
 
