@@ -199,7 +199,43 @@ def _record_action(sub_result: dict, req: dict, verdict: dict, element: dict,
         "screenshot_ref": (exec_result or {}).get("screenshot_after_ref") if ran else None,
         "latency_ms": (exec_result or {}).get("duration_ms") if ran else None,
         "reject_code": ((exec_result or {}).get("output") or {}).get("reject_code") if ran else None,
+        # key names only (never typed text): which shortcut ran is needed to read a trace
+        "keys": list((req.get("parameters") or {}).get("keys") or []) or None,
     })
+
+
+KEYBOARD_ONLY = ("press",)          # actions that go to the focused window without a click that would focus it
+
+
+def foreground_process():
+    """Process name of the window that has the keyboard focus (Windows); None when unknown."""
+    try:
+        import psutil
+        import win32gui
+        import win32process
+        hwnd = win32gui.GetForegroundWindow()
+        if not hwnd:
+            return None
+        return psutil.Process(win32process.GetWindowThreadProcessId(hwnd)[1]).name()
+    except Exception:                                        # noqa: BLE001  (not Windows, or no access)
+        return None
+
+
+def _keyboard_focus_ok(app: str, task_id: str, sub_result: dict, ctx: dict):
+    """Before a key press: the app must have the keyboard focus, or the keys land in another window (the capture
+    can show the app's window while a terminal is in front). One focus_window try, then (ok, why)."""
+    from vision.target_guard import app_processes, _norm_proc      # noqa: PLC0415
+    procs = app_processes(app)
+    if not procs:
+        return True, None
+    fg = foreground_process()
+    if fg is None or _norm_proc(fg) in procs:
+        return True, None
+    _bring_app_forward(app, task_id, sub_result, ctx)
+    fg2 = foreground_process()
+    if fg2 is None or _norm_proc(fg2) in procs:
+        return True, None
+    return False, f"keyboard focus is on {fg2!r}, not {app!r}: key press not sent"
 
 
 def _bring_app_forward(app: str, task_id: str, sub_result: dict, ctx: dict) -> None:
@@ -236,6 +272,13 @@ def _perform(decision: dict, app: str, task_id: str, safety, sub_result: dict, c
             _bring_app_forward(app, task_id, sub_result, ctx)
             sub_result["reground_code"] = "wrong_window"
         return False, None
+    if live and decision.get("action") in KEYBOARD_ONLY:
+        focused, why_not = _keyboard_focus_ok(app, task_id, sub_result, ctx)
+        if not focused:
+            sub_result["status"] = "needs_regrounding"
+            sub_result["error"] = why_not
+            sub_result["reground_code"] = "wrong_window"         # the loop may look again (bounded)
+            return False, None
     req = _build_request(decision, app, task_id)
 
     verdict = normalize_decision(safety.check(req))      # whatever it returns, only the frozen words count
