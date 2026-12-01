@@ -30,16 +30,28 @@ EC.free_commit_gb = lambda: None                                    # unknown (n
 assert EC.memory_warning() is None
 EC.ensure_memory_for_ocr()
 
-# 2) detector: not set / missing file -> warning; an existing file -> no warning
-os.environ.pop("NELLY_DETECTOR_WEIGHTS", None)
-assert "NELLY_DETECTOR_WEIGHTS" in EC.detector_warning()
-os.environ["NELLY_DETECTOR_WEIGHTS"] = os.path.join(tempfile.gettempdir(), "no_such_weights_123.pt")
-assert "not found" in EC.detector_warning()
+# 2) detector: the warning names the variable of the detector that will run; not set / missing -> warning
+for var in ("NELLY_DETECTOR_WEIGHTS", "NELLY_OMNIPARSER_V3_WEIGHTS", "NELLY_DETECTOR_BACKEND"):
+    os.environ.pop(var, None)
+assert "NELLY_OMNIPARSER_V3_WEIGHTS" in EC.detector_warning()                # default backend: YOLOv9 (omniparser_v3)
 with tempfile.NamedTemporaryFile(suffix=".pt", delete=False) as f:
     path = f.name
+os.environ["NELLY_DETECTOR_WEIGHTS"] = path                                   # the OTHER detector's variable
+assert "NELLY_OMNIPARSER_V3_WEIGHTS" in EC.detector_warning()                 # does not silence the warning
+os.environ["NELLY_OMNIPARSER_V3_WEIGHTS"] = path
+assert EC.detector_warning() is None
+os.environ["NELLY_OMNIPARSER_V3_WEIGHTS"] = os.path.join(tempfile.gettempdir(), "no_such_weights_123.pt")
+assert "not found" in EC.detector_warning() and "omniparser_v3" in EC.detector_warning()
+os.environ["NELLY_DETECTOR_BACKEND"] = "yolo"                                 # the legacy detector
+os.environ.pop("NELLY_DETECTOR_WEIGHTS")
+assert "NELLY_DETECTOR_WEIGHTS" in EC.detector_warning()
 os.environ["NELLY_DETECTOR_WEIGHTS"] = path
 assert EC.detector_warning() is None
+os.environ["NELLY_DETECTOR_BACKEND"] = "none"
+assert "no learned detector" in EC.detector_warning()
 os.remove(path)
+for var in ("NELLY_DETECTOR_WEIGHTS", "NELLY_OMNIPARSER_V3_WEIGHTS", "NELLY_DETECTOR_BACKEND"):
+    os.environ.pop(var, None)
 
 # 3) the start-up report prints every warning, and never a secret value
 EC.free_commit_gb = lambda: 1.0

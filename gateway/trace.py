@@ -123,7 +123,7 @@ def build_trace(state: dict, report: dict = None, full: bool = None) -> dict:
         "task": state.get("goal") or state.get("task") or report.get("task"),
         "task_id": state.get("task_id"),
         "language": state.get("language"),
-        "execution_mode": "dry_run" if _is_dry(state) else "live_or_unknown",
+        "execution_mode": _execution_mode(state),
         "executor": os.getenv("NELLY_EXECUTOR") or "default",
         "replans": state.get("replans", 0),
         "plan_warnings": (state.get("plan_verdict") or {}).get("warnings"),
@@ -137,6 +137,18 @@ def build_trace(state: dict, report: dict = None, full: bool = None) -> dict:
         "performance": state.get("performance"),          # timings only (allow-listed metadata, no text)
         "redacted": not full,
     })
+
+
+def _execution_mode(state: dict) -> str:
+    """"dry_run" unless real input was really on for this run (NELLY_LIVE_INPUT=1 and no NELLY_DRY_RUN): a run
+    whose nodes failed or asked the user before any dry-run step was still a dry run. Never claims live by guess."""
+    if _is_dry(state):
+        return "dry_run"
+    try:
+        from execution.desktop_adapter import live_requested          # noqa: PLC0415
+        return "live" if live_requested() else "dry_run"
+    except Exception:                                                  # noqa: BLE001
+        return "unknown"
 
 
 def _is_dry(state: dict) -> bool:

@@ -42,6 +42,16 @@ def test_dry_run_is_never_upgraded():
     t = build_trace(_state(), {"headline": "x"})
     assert t["nodes"][0]["status"] == "dry_run" and t["final_status"] == "dry_run"
     assert t["execution_mode"] == "dry_run"
+    # a dry run whose nodes failed / asked the user (no node reached dry_run) is still a dry run
+    import os
+    os.environ.pop("NELLY_LIVE_INPUT", None)
+    st = _state()
+    failed = {**st, "status": "escalated", "nodes": [{**n, "status": "needs_input"} for n in st["nodes"]]}
+    assert build_trace(failed, {})["execution_mode"] == "dry_run"
+    os.environ["NELLY_LIVE_INPUT"] = "1"
+    os.environ.pop("NELLY_DRY_RUN", None)
+    assert build_trace(failed, {})["execution_mode"] == "live"
+    os.environ.pop("NELLY_LIVE_INPUT")
     assert t["nodes"][0]["verification"][0]["executed"] is False
     assert len(t["nodes"][0]["looks"]) == 1 and t["nodes"][0]["actions"][0]["action_type"] == "type"
 
