@@ -317,6 +317,39 @@ def _checked_reason(why: str) -> str:
     return f"that did not work ({why[:200]})."
 
 
+def _screen_sig(ctx: dict) -> frozenset:
+    """What a look saw, reduced to a set: window process and title, and (type, text) of every element."""
+    window = ctx.get("window") if isinstance(ctx.get("window"), dict) else {}
+    items = {("window", str(window.get("process") or ""), str(ctx.get("window_title") or ""))}
+    for e in ctx.get("all_elements") or ctx.get("elements") or []:
+        items.add((str(e.get("type") or ""), str(e.get("text") or "").strip().lower()))
+    return frozenset(items)
+
+
+def screen_change(before: frozenset, after: frozenset) -> str:
+    """How much the screen changed between the look an action was decided on and the look after it.
+    OCR text wobbles a little between looks, so a near-identical set counts as unchanged."""
+    if before is None:
+        return "no action yet"
+    union = before | after
+    same = len(before & after) / len(union) if union else 1.0
+    if same >= 0.95:
+        return "no (the screen looks the same: the last action had no visible effect)"
+    if same >= 0.8:
+        return "a little"
+    return "yes"
+
+
+def _wait(seconds: int) -> bool:
+    """Sleep in small slices so Ctrl+C / the corner stop still works. False = cancelled while waiting."""
+    end = time.time() + seconds
+    while time.time() < end:
+        if control.cancelled():
+            return False
+        time.sleep(min(0.2, max(0.0, end - time.time())))
+    return True
+
+
 def _sig(decision: dict) -> tuple:
     p = decision["params"]
     return (decision["action"], (decision.get("element") or {}).get("id"),
@@ -335,6 +368,7 @@ def _run_loop(app, node, hints, task_id, screenshot, scenario, flag, max_actions
     safety = get_safety()
     history, sigs, shot = [], [], screenshot
     finds = 0                                                # looks that found no usable target (whole sub-goal)
+    acted_on = None                                          # what the screen was when the last action was decided
 
     for _ in range(max_actions):
         relooks = 0
@@ -364,7 +398,9 @@ def _run_loop(app, node, hints, task_id, screenshot, scenario, flag, max_actions
                 sub_result["ungrounded_step"] = node
                 return sub_result
 
-            decision = decide_next(app, node, flag, hints, history, ctx)
+            seen_now = _screen_sig(ctx)
+            decision = decide_next(app, node, flag, hints, history, ctx,
+                                   screen_changed=screen_change(acted_on, seen_now))
             decision["observation_id"] = ctx.get("screenshot_id")
             if decision["status"] != "ok":
                 # Keep searching (bounded): tell the model what did not work, look again, let it try another way.
@@ -389,6 +425,14 @@ def _run_loop(app, node, hints, task_id, screenshot, scenario, flag, max_actions
                 sub_result["status"] = "completed"
                 sub_result["finish_reason"] = decision["why"]
                 return sub_result
+            if decision["action"] == "ask_user":
+                # Only the user can decide (two matching chats, a missing detail): stop and ask. The gateway shows
+                # the question as is and runs the task again with the answer.
+                q = decision["params"]["question"]
+                sub_result["status"] = "needs_input"
+                sub_result["question"] = q
+                sub_result["error"] = f"need your input: {q}"
+                return sub_result
 
             sigs.append(_sig(decision))
             if len(sigs) >= STUCK_AFTER and len(set(sigs[-STUCK_AFTER:])) == 1:
@@ -396,9 +440,37 @@ def _run_loop(app, node, hints, task_id, screenshot, scenario, flag, max_actions
                 sub_result["error"] = f"stuck: repeated {decision['action']} {STUCK_AFTER} times with no progress"
                 return sub_result
 
+            if decision["action"] == "wait":
+                # No input is sent, so neither Safety nor an executor is involved. It uses up one action.
+                secs = decision["params"]["seconds"]
+                print(f"[worker] waiting {secs} s for {app}")
+                sub_result.setdefault("waits", []).append(secs)
+                if not _wait(secs):
+                    sub_result["status"] = "cancelled"
+                    sub_result["error"] = "cancelled by the user"
+                    return sub_result
+                ok, exec_result = True, None
+                break
+
             ok, exec_result = _perform(decision, app, task_id, safety, sub_result, ctx,
                                        f"{decision['action']}: {decision['why']}")
             if ok:
+                # chained key presses (type ... then enter): each one goes through the target guard, Safety and the
+                # executor like any action; the chain stops at the first one that is not done.
+                for i, step in enumerate(decision.get("then") or []):
+                    if control.cancelled():
+                        sub_result["status"] = "cancelled"
+                        sub_result["error"] = "cancelled by the user"
+                        return sub_result
+                    follow = {"status": "ok", "action": "press", "element": None, "params": dict(step),
+                              "why": f"then after {decision['action']}", "decider": decision["decider"],
+                              "observation_id": decision.get("observation_id")}
+                    ok2, exec2 = _perform(follow, app, task_id, safety, sub_result, ctx,
+                                          f"press {'+'.join(step['keys'])}: then #{i + 1}")
+                    if not ok2:
+                        return sub_result
+                    exec_result = exec2
+                    decision["why"] += f"; then pressed {'+'.join(step['keys'])}"
                 break
             if _relook(sub_result, relooks):
                 relooks += 1
@@ -406,6 +478,7 @@ def _run_loop(app, node, hints, task_id, screenshot, scenario, flag, max_actions
                 shot = screenshot
                 continue
             return sub_result
+        acted_on = seen_now
         history.append(f"{len(history) + 1}. {decision['action']} "
                        f"{(decision.get('element') or {}).get('id') or ''} {decision['why']}".strip())
         # look at the screen the executor just left, when it gives one
