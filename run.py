@@ -64,8 +64,11 @@ def main(argv):
         return 2
 
     print("NELLY. Type a task. 'stop' or Ctrl+C stops it, 'exit' leaves.")
+    shown = None                                             # the question just printed with the report
     while True:
-        prompt = f"{session.pending['question']}\n> " if session.pending else "> "
+        question = (session.pending or {}).get("question")
+        prompt = f"{question}\n> " if question and question != shown else "> "
+        shown = None
         try:
             text = input(prompt)
         except (EOFError, KeyboardInterrupt):
@@ -75,6 +78,7 @@ def main(argv):
         if out["kind"] == "exit":
             return 0
         print(out["text"])
+        shown = ((out.get("report") or {}).get("question")) if out.get("kind") == "report" else None
         if trace and out.get("kind") == "report":
             _trace(out)
 
