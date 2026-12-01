@@ -20,8 +20,14 @@ assert sp.normalize_decision({})["decision"] == "blocked"
 sp.reset(); g = sp.get_safety()
 r = g.check(req("click")); assert r["decision"] == "approved" and r["mock"] and r["policy_mode"] == "standard" and r["proposal_hash"]
 assert g.check(req("delete_file"))["decision"] == "needs_user_approval"
-assert g.check(req("click", app="Calculator"))["decision"] == "needs_user_approval"
-os.environ["NELLY_APP_ALLOWLIST"] = "Calculator"; assert sp.get_safety().check(req("click", app="Calculator"))["decision"] == "approved"; del os.environ["NELLY_APP_ALLOWLIST"]
+assert g.check(req("click", app="SomeUnknownApp"))["decision"] == "needs_user_approval"
+assert g.check(req("open_app", app="Discord"))["decision"] == "approved"                 # in the app catalog
+assert g.check(req("click", app="Calculator"))["decision"] == "approved"
+assert g.check(req("open_app", app="PowerShell"))["decision"] == "needs_user_approval"   # forbidden: never in the catalog
+assert g.check(req("open_app", app="regedit"))["decision"] == "needs_user_approval"
+os.environ["NELLY_APP_ALLOWLIST"] = "Notepad"                                             # the variable lists the apps exactly
+assert sp.get_safety().check(req("click", app="Discord"))["decision"] == "needs_user_approval"
+assert sp.get_safety().check(req("click", app="Notepad"))["decision"] == "approved"; del os.environ["NELLY_APP_ALLOWLIST"]
 os.environ["NELLY_POLICY_MODE"] = "strict"; sp.reset()
 assert sp.get_safety().check(req("type"))["decision"] == "needs_user_approval"
 assert sp.get_safety().check(req("click"))["decision"] == "approved"
@@ -44,7 +50,7 @@ with sp.bind_approver(approver({"granted": True, "scope": "session"})):
     assert r2["decision"] == "approved" and r2["approval_scope"] == "session" and len(asked) == n
     r3 = g.check(req("delete_file")); assert asked[-1]["scopes"] == ["once"]    # no session option is offered
     assert r3["approval_scope"] == "once"
-    r4 = g.check(req("click", app="Calculator")); assert asked[-1]["scopes"] == ["once"]   # outside the allowlist: always asks
+    r4 = g.check(req("click", app="SomeUnknownApp")); assert asked[-1]["scopes"] == ["once"]   # outside the allowlist: always asks
     n = len(asked); g.check(req("delete_file")); assert len(asked) == n + 1       # always-ask asks again every time
 del os.environ["NELLY_POLICY_MODE"]
 with sp.bind_approver(approver({"granted": False})):
