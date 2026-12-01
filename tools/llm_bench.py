@@ -193,7 +193,8 @@ def real_call(model, messages, temperature):
 def _score_one(role, case, res):
     """-> dict with json_ok / cut / correct for one answer."""
     row = {"case": case["name"], "seconds": res["seconds"], "cut": res.get("finish") == "length",
-           "reasoning_tokens": res.get("reasoning_tokens"), "json_ok": False, "correct": False}
+           "reasoning_tokens": res.get("reasoning_tokens"), "json_ok": False, "correct": False,
+           "answer": (res.get("text") or "")[:600]}         # synthetic cases only: safe to show with --show-wrong
     try:
         out = llm.parse_json(res["text"])
         row["json_ok"] = True
@@ -211,7 +212,12 @@ def _score_one(role, case, res):
     return row
 
 
-def bench(models, roles, rounds, call=real_call, say=print):
+def _visible(text: str) -> str:
+    """repr-style, so spaces, tabs and newlines can be seen ("Hello  NELLY" keeps both spaces visibly)."""
+    return " ".join(text.split("\n")).replace("  ", "\u00b7\u00b7")   # a double space shows as two middle dots
+
+
+def bench(models, roles, rounds, call=real_call, say=print, show_wrong=False):
     """-> {model: {role: summary}}. `call` is injectable (offline tests)."""
     results = {}
     for model in models:
@@ -246,6 +252,10 @@ def bench(models, roles, rounds, call=real_call, say=print):
                  "reasoning_tokens_median": int(statistics.median(rt)) if rt else None}
             results[model][role] = s
             say(_line(model, role, s))
+            if show_wrong:
+                for r in rows:
+                    if not r["correct"]:
+                        say(f"      wrong {r['case']}: {_visible(r['answer'])}")
     return results
 
 
@@ -282,6 +292,8 @@ def main(argv=None) -> int:
     ap.add_argument("--models", default="", help="comma-separated model ids to compare")
     ap.add_argument("--role", choices=("decider", "planner", "both"), default="both")
     ap.add_argument("--rounds", type=int, default=2, help="times each case is asked (default 2)")
+    ap.add_argument("--show-wrong", action="store_true",
+                    help="print the model's answer for every wrong case (synthetic screens only; double spaces shown as \u00b7\u00b7)")
     ap.add_argument("--effort", default="", help="reasoning effort: none, minimal, low, medium, high (default: provider's)")
     a = ap.parse_args(argv)
 
@@ -313,7 +325,7 @@ def main(argv=None) -> int:
     _EFFORT[0] = a.effort
     if a.effort:
         print(f"reasoning effort: {llm.reasoning_effort(a.effort) or 'ignored (unknown value)'}")
-    res = bench(models, roles, max(1, a.rounds))
+    res = bench(models, roles, max(1, a.rounds), show_wrong=a.show_wrong)
     rec = recommend(res)
     print("\nSUGGESTION (synthetic cases only; confirm with a live dry run)")
     for role, var in (("decider", "NELLY_LLM_MODEL"), ("planner", "NELLY_PLAN_MODEL")):

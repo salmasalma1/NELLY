@@ -77,6 +77,13 @@ assert res["fast-good"]["planner"]["correct"] == 4
 
 rec = B.recommend(res)
 assert rec == {"decider": "text-fixer", "planner": "faster-wrong"}, rec   # fastest CLEAN one per role (each role apart)
+# --show-wrong prints the wrong answer, with a double space made visible
+buf = io.StringIO()
+with redirect_stdout(buf):
+    B.bench(["text-fixer"], ["planner"], 1, call=make_call(behaviour), show_wrong=True)
+w = buf.getvalue()
+assert "wrong verbatim_two_apps:" in w and SECRET not in w
+assert B._visible("Hello  NELLY") == "Hello\u00b7\u00b7NELLY"
 print("ok scoring and suggestion")
 
 # --list: sorted ids; provider errors become LLMError without the provider's text
