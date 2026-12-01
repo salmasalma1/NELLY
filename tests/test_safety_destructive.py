@@ -38,3 +38,14 @@ else:
     r3 = _build_request({"action": "press", "params": {"keys": ["enter"]}, "element": {}}, "File Explorer", "t")
     assert "destructive" not in r3
 print("OK safety destructive")
+
+# sending is always-ask too: Enter (or a typed line break) in a chat app, or a "Send" control in any app
+assert sp.destructive_reason("press", {"keys": ["enter"]}, "", app="Discord").startswith("presses Enter in Discord")
+assert sp.destructive_reason("press", {"keys": ["ctrl", "enter"]}, "", app="WhatsApp Desktop")
+assert sp.destructive_reason("press", {"keys": ["enter"]}, "", app="Notepad") == ""          # a new line in Notepad
+assert sp.destructive_reason("type", {"text": "hi\n"}, "", app="Telegram")
+assert sp.destructive_reason("type", {"text": "hi"}, "", app="Telegram") == ""               # typing is not sending
+assert sp.destructive_reason("click", {}, "Send", app="Chrome")
+assert sp.destructive_reason("click", {}, "إرسال", app="Chrome")
+assert sp.destructive_reason("click", {}, "Sender name", app="Chrome") == ""                  # whole words only
+print("send OK")

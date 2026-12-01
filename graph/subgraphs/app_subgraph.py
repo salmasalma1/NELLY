@@ -108,7 +108,7 @@ def _build_request(decision: dict, app: str, task_id: str) -> dict:
     element = decision.get("element") or {}
     risk, reversible = classify(decision["action"])      # static table; the real Safety may override
     destructive = destructive_reason(decision["action"], decision.get("params"),
-                                     f"{element.get('text') or ''} {element.get('description') or ''}")
+                                     f"{element.get('text') or ''} {element.get('description') or ''}", app=app)
     req = {
         "action_id": str(uuid.uuid4()),
         "task_id": task_id,
