@@ -35,6 +35,7 @@ for var in ("NELLY_DETECTOR_WEIGHTS", "NELLY_OMNIPARSER_V3_WEIGHTS", "NELLY_DETE
     os.environ.pop(var, None)
 assert "NELLY_OMNIPARSER_V3_WEIGHTS" in EC.detector_warning()                # default backend: YOLOv9 (omniparser_v3)
 with tempfile.NamedTemporaryFile(suffix=".pt", delete=False) as f:
+    f.write(b"\0" * (EC.MIN_WEIGHTS_BYTES + 1))                             # weights-sized fake file
     path = f.name
 os.environ["NELLY_DETECTOR_WEIGHTS"] = path                                   # the OTHER detector's variable
 assert "NELLY_OMNIPARSER_V3_WEIGHTS" in EC.detector_warning()                 # does not silence the warning
@@ -49,6 +50,26 @@ os.environ["NELLY_DETECTOR_WEIGHTS"] = path
 assert EC.detector_warning() is None
 os.environ["NELLY_DETECTOR_BACKEND"] = "none"
 assert "no learned detector" in EC.detector_warning()
+# variable not set: the DEFAULT file decides (models/omniparser_v3/best.pt); a found default gives no warning
+for var in ("NELLY_DETECTOR_WEIGHTS", "NELLY_OMNIPARSER_V3_WEIGHTS", "NELLY_DETECTOR_BACKEND"):
+    os.environ.pop(var, None)
+saved = dict(EC.DEFAULT_WEIGHTS)
+EC.DEFAULT_WEIGHTS["omniparser_v3"] = path
+assert EC.detector_warning() is None
+EC.DEFAULT_WEIGHTS["omniparser_v3"] = os.path.join(tempfile.gettempdir(), "no_default_123", "best.pt")
+w = EC.detector_warning()
+assert "not found" in w and "NELLY_OMNIPARSER_V3_WEIGHTS" in w and "best.pt" in w, w
+# a tiny file (broken download) is named as broken
+with tempfile.NamedTemporaryFile(suffix=".pt", delete=False) as f:
+    f.write(b"x" * 10)
+    tiny = f.name
+EC.DEFAULT_WEIGHTS["omniparser_v3"] = tiny
+assert "looks broken" in EC.detector_warning()
+os.environ["NELLY_OMNIPARSER_V3_WEIGHTS"] = tiny
+assert "looks broken" in EC.detector_warning()
+EC.DEFAULT_WEIGHTS.update(saved)
+os.environ.pop("NELLY_OMNIPARSER_V3_WEIGHTS")
+os.remove(tiny)
 os.remove(path)
 for var in ("NELLY_DETECTOR_WEIGHTS", "NELLY_OMNIPARSER_V3_WEIGHTS", "NELLY_DETECTOR_BACKEND"):
     os.environ.pop(var, None)
