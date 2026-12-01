@@ -353,6 +353,15 @@ def _observe(sub_result: dict, ctx: dict) -> bool:
     return True
 
 
+def _capture(task_id, node, app, ctx, decision=None, decide_seconds=None, note=None):
+    """NELLY_TEST_CAPTURE_DIR: keep this look for later study (gateway/test_capture.py). Never stops the run."""
+    try:
+        from gateway.test_capture import save_look                     # noqa: PLC0415
+    except Exception:                                                  # noqa: BLE001  (module not present)
+        return
+    save_look(task_id, node, app, ctx, decision, decide_seconds, note)
+
+
 def _checked_reason(why: str) -> str:
     """What may go back into the model's history after an unresolved decision. Reasons this code checked itself
     (an element id that is not on screen, an unusable element, a refused key combination...) are kept; the
@@ -435,6 +444,7 @@ def _run_loop(app, node, hints, task_id, screenshot, scenario, flag, max_actions
                     sub_result.setdefault("relooks", []).append("wrong_window")
                     print(f"[worker] {other} is in front, not {app}: focusing {app} and looking again "
                           f"({relooks}/{reground_retries()})")
+                    _capture(task_id, node, app, ctx, note=f"{other} in front: refocus")
                     _bring_app_forward(app, task_id, sub_result, ctx)
                     shot = screenshot
                     continue
@@ -445,9 +455,11 @@ def _run_loop(app, node, hints, task_id, screenshot, scenario, flag, max_actions
                 return sub_result
 
             seen_now = _screen_sig(ctx)
+            t_decide = time.time()
             decision = decide_next(app, node, flag, hints, history, ctx,
                                    screen_changed=screen_change(acted_on, seen_now))
             decision["observation_id"] = ctx.get("screenshot_id")
+            _capture(task_id, node, app, ctx, decision, round(time.time() - t_decide, 1))
             if decision["status"] != "ok":
                 # Keep searching (bounded): tell the model what did not work, look again, let it try another way.
                 model_error = str(decision.get("why", "")).startswith("decider_error:")
