@@ -34,14 +34,27 @@ class Verifier:
 
 
 class RuleVerifier(Verifier):
-    """Structural only: did the worker finish every step with a grounded target?"""
+    """Structural only: did the worker finish every step with a grounded target?
+    One exception: when NOTHING was done because the decider judged the goal already met, structure proves
+    nothing, so the screen check looks instead (look_when_nothing_done; off inside the screen check itself)."""
     name = "rule"
+
+    def __init__(self, look_when_nothing_done: bool = True):
+        self.look_when_nothing_done = look_when_nothing_done
 
     def verify(self, node, sub_result, grounding=None, after_screenshot=None):
         flag = (node.get("flag") or "").strip()
         status = sub_result.get("status")
         steps = sub_result.get("steps_done") or []
 
+        if (self.look_when_nothing_done and status == "completed" and not steps
+                and sub_result.get("finish_reason") and grounding):
+            # Nothing was done because the decider judged the goal already met (an app that is already open).
+            # Structure cannot prove that, so look at the screen instead: the default screen check on the worker's
+            # last look (text first, one text-only model call if needed). It passes only with evidence.
+            seen = ScreenVerifier().verify(node, sub_result, grounding, after_screenshot)
+            seen["reason"] = f"already_done_check:{seen.get('reason')}"
+            return seen
         problems = []
         if status != "completed":
             problems.append(f"worker_status={status}")
@@ -214,7 +227,7 @@ class ScreenVerifier(Verifier):
 
     def verify(self, node, sub_result, grounding=None, after_screenshot=None):
         flag = (node.get("flag") or "").strip()
-        rule = RuleVerifier().verify(node, sub_result, grounding)
+        rule = RuleVerifier(look_when_nothing_done=False).verify(node, sub_result, grounding)
         if sub_result.get("status") != "completed":
             return rule                                      # the worker did not finish: nothing to confirm
         why = self._not_usable(grounding)
