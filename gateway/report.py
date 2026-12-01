@@ -12,6 +12,7 @@ T = {
         "dry_run": "المهمة ما اتنفذتش فعليًا: التنفيذ كان تجريبي (dry run) ومفيش حاجة اتعملت على الجهاز.",
         "failed": "المهمة فشلت: {why}",
         "escalated": "المهمة واقفة ومحتاجة قرارك: {why}",
+        "escalated_ask": "وقفت ومحتاجة ردك عشان أكمل.",
         "cancelled": "المهمة اتوقفت زي ما طلبت.",
         "incomplete": "المهمة ما خلصتش ومفيش دليل على إنها اتعملت.",
         "nodes": "الأهداف الفرعية",
@@ -26,6 +27,7 @@ T = {
         "dry_run": "Not actually done: this was a dry run, nothing happened on the machine.",
         "failed": "I could not do the task: {why}",
         "escalated": "I stopped because I need your decision: {why}",
+        "escalated_ask": "I stopped and need your answer to go on.",
         "cancelled": "Stopped, as you asked.",
         "incomplete": "The task did not finish and there is no proof it was done.",
         "nodes": "Sub-goals",
@@ -74,6 +76,8 @@ def final_report(state: dict) -> dict:
     nodes = [{"node": n.get("node"), "app": n.get("app"), "status": n.get("status", "pending")}
              for n in (state.get("nodes") or [])]
     needs_user = status == "escalated" and bool(state.get("requires_user", True))
+    if needs_user:
+        headline = t["escalated_ask"]                 # the reason is in the question; say it once, not twice
     return {
         "status": status,
         "headline": headline,
