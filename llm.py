@@ -157,6 +157,17 @@ def llm_max_tokens():
     return n if n > 0 else None
 
 
+REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high")
+
+
+def reasoning_effort(value=None):
+    """The reasoning effort to send, or None for the provider's default. `value` None -> NELLY_LLM_REASONING_EFFORT
+    (the per-action decider); "" -> provider default. Reasoning models are much faster with "minimal" / "low"."""
+    raw = os.getenv("NELLY_LLM_REASONING_EFFORT", "") if value is None else value
+    raw = str(raw or "").strip().lower()
+    return raw if raw in REASONING_EFFORTS else None
+
+
 def chat_json(system: str, user: str, model: str = "qwen3-vl-plus", temperature: float = 0.0, **kw):
     """Returns the parsed JSON object/array. Raises LLMUnavailable, LLMError or ValueError(raw text)."""
     if not available():
@@ -179,7 +190,8 @@ def chat_json(system: str, user: str, model: str = "qwen3-vl-plus", temperature:
         text = chat_text(messages, model=model, temperature=temperature, **kw)
 
 
-def chat_text(messages: list, model: str = "qwen3-vl-plus", temperature: float = 0.0, force_model: bool = False) -> str:
+def chat_text(messages: list, model: str = "qwen3-vl-plus", temperature: float = 0.0, force_model: bool = False,
+              effort=None) -> str:
     """One chat call -> answer text; records duration without retaining prompts or responses."""
     if not available():
         raise LLMUnavailable("no API key: set NELLY_LLM_API_KEY (or the legacy DASHSCOPE_API_KEY)")
@@ -198,9 +210,18 @@ def chat_text(messages: list, model: str = "qwen3-vl-plus", temperature: float =
         if not force_model:                                  # force_model: the caller named this model on purpose
             selected_model = provider_settings()["model"] or model
         extra = {"max_tokens": llm_max_tokens()} if llm_max_tokens() else {}
+        chosen_effort = reasoning_effort(effort)
         try:
-            resp = client.chat.completions.create(model=selected_model, temperature=temperature,
-                                                  messages=messages, **extra)
+            try:
+                resp = client.chat.completions.create(
+                    model=selected_model, temperature=temperature, messages=messages,
+                    **extra, **({"reasoning_effort": chosen_effort} if chosen_effort else {}))
+            except openai.BadRequestError:
+                if not chosen_effort:
+                    raise
+                chosen_effort = None                         # this model/provider refuses the setting: ask without it
+                resp = client.chat.completions.create(model=selected_model, temperature=temperature,
+                                                      messages=messages, **extra)
         except Exception as e:                               # noqa: BLE001
             err = _as_llm_error(e, base_url)
             if err is None:
@@ -213,7 +234,8 @@ def chat_text(messages: list, model: str = "qwen3-vl-plus", temperature: float =
         raise
     finally:
         metadata = {"model": selected_model, "provider_host": _host(base_url),
-                    "sdk_retries": llm_retries(), "timeout_s": llm_timeout()}
+                    "sdk_retries": llm_retries(), "timeout_s": llm_timeout(),
+                    "reasoning_effort": locals().get("chosen_effort")}
         if error_type:
             metadata["error_type"] = error_type
         record_duration("llm.request", (perf_counter() - started) * 1000, outcome, metadata)
