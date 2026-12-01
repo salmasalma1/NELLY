@@ -77,7 +77,7 @@ python run.py --trace "your task"               # also writes runs/run_<id>.json
 ```
 
 Real screen reading needs vision package (`nelly_vision`, `contracts`) installed, with
-`NELLY_DETECTOR_WEIGHTS` pointing at the detector weights. Without vision. When you are ready for real input, set `NELLY_LIVE_INPUT=1`, start with harmless tasks,
+`NELLY_OMNIPARSER_V3_WEIGHTS` pointing at the detector weights. Without vision. When you are ready for real input, set `NELLY_LIVE_INPUT=1`, start with harmless tasks,
 and stay at the machine.
 
 ## Configuration
@@ -92,7 +92,7 @@ Everything is set with environment variables. The full list, with defaults, is i
 | `NELLY_LLM_MAX_TOKENS` | Upper limit on answer length. Raise it for reasoning models that otherwise cut their JSON. |
 | `NELLY_LIVE_INPUT` | `1` = real mouse and keyboard. Unset = dry run. |
 | `NELLY_CAPTURE` | `window` = read only the foreground window (much faster OCR). |
-| `NELLY_DETECTOR_WEIGHTS` | Path to the vision package's detector weights. Without them vision falls back to weak proposals and NELLY refuses to act. |
+| `NELLY_OMNIPARSER_V3_WEIGHTS` | Path to the detector weights (YOLOv9, not in git). Without them vision falls back to weak proposals and NELLY refuses to act. `NELLY_DETECTOR_WEIGHTS` is only for the legacy detector (`NELLY_DETECTOR_BACKEND=yolo`). |
 | `NELLY_WARMUP` | Loads the vision models in the background while the planner thinks (on by default). |
 | `NELLY_MAX_OBS_AGE` | How old (seconds) a look may be before a click on it is refused as stale. |
 | `NELLY_TOP_ELEMENTS` | How many screen elements the model sees (10 to 200, default 60). |

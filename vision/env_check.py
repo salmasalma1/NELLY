@@ -6,7 +6,8 @@ Read-only start-up checks for the vision side (F6). Nothing here starts a model 
     ensure_memory_for_ocr()              # raises MemoryError below the safe level: OCR is never started then
 
 Why: with too little free memory PaddleOCR crashed the whole Python process (access violation, exit 139), and
-without NELLY_DETECTOR_WEIGHTS the vision package silently falls back to weak edge proposals.
+without the detector weights (NELLY_OMNIPARSER_V3_WEIGHTS for the default YOLOv9 detector, NELLY_DETECTOR_WEIGHTS
+with NELLY_DETECTOR_BACKEND=yolo) the vision package silently falls back to weak edge proposals.
 """
 import os
 from typing import Optional
@@ -50,13 +51,28 @@ def memory_warning() -> Optional[str]:
             "(NELLY_MIN_FREE_MEM_GB). Close other programs: OCR will not be started below this level.")
 
 
+# which variable holds the weights of each detector backend (the vision package's nelly_vision/config.py)
+DETECTOR_WEIGHT_VARS = {"omniparser_v3": "NELLY_OMNIPARSER_V3_WEIGHTS", "yolo": "NELLY_DETECTOR_WEIGHTS"}
+DEFAULT_DETECTOR_BACKEND = "omniparser_v3"           # the vision package's default (nelly_vision/config.py)
+
+
+def detector_backend() -> str:
+    return os.getenv("NELLY_DETECTOR_BACKEND", DEFAULT_DETECTOR_BACKEND).strip().lower() or DEFAULT_DETECTOR_BACKEND
+
+
 def detector_warning() -> Optional[str]:
-    path = os.getenv("NELLY_DETECTOR_WEIGHTS")
+    """A warning when the weights of the detector that will actually run are not set or not found."""
+    backend = detector_backend()
+    var = DETECTOR_WEIGHT_VARS.get(backend)
+    if var is None:                                  # edge proposals / none: no learned detector on purpose
+        return (f"NELLY_DETECTOR_BACKEND={backend}: no learned detector; perception uses weak proposals "
+                f"(the agent refuses to act on them)")
+    path = os.getenv(var)
     if not path:
-        return ("NELLY_DETECTOR_WEIGHTS is not set: the vision package uses its default path and, if that file is "
-                "missing, falls back to weak edge proposals instead of the trained detector")
+        return (f"{var} is not set (detector {backend}): the vision package uses its default path and, if that "
+                "file is missing, falls back to weak edge proposals instead of the trained detector")
     if not os.path.exists(path):
-        return f"NELLY_DETECTOR_WEIGHTS points to a file that was not found ({os.path.basename(path)})"
+        return f"{var} points to a file that was not found ({os.path.basename(path)}; detector {backend})"
     return None
 
 

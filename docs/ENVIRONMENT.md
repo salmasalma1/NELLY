@@ -18,7 +18,7 @@ Secrets (API keys) belong in `.env`, which is never committed. Never paste their
 
 | Variable | Meaning |
 |---|---|
-| `NELLY_DETECTOR_WEIGHTS` | Path to the trained detector (`best.pt`). Without it the vision package may fall back to weak edge proposals; a start-up warning says so. |
+| `NELLY_DETECTOR_WEIGHTS` | Weights of the LEGACY detector, used only with `NELLY_DETECTOR_BACKEND=yolo`. The default detector reads `NELLY_OMNIPARSER_V3_WEIGHTS` instead. |
 | `NELLY_VISION` | `off` / `0` / `fake` = do not use the vision package (labelled fake screen, dry runs only). |
 | `NELLY_ALLOW_FAKE_VISION` | `1` = allow the fake screen even with live input (not recommended). |
 | `NELLY_VISION_TIMEOUT` | Seconds one vision call may take before the step stops as needs_review. `0` = no limit. [180] |
@@ -91,4 +91,4 @@ Secrets (API keys) belong in `.env`, which is never committed. Never paste their
 
 ## Start-up checks
 
-`run.py` prints a `[startup] WARNING` line when `NELLY_DETECTOR_WEIGHTS` is not set or points to a missing file, and when free memory is below `NELLY_MIN_FREE_MEM_GB`. The checks only read; they never start a model and never print a secret.
+`run.py` prints a `[startup] WARNING` line when the weights variable of the detector that will run (`NELLY_OMNIPARSER_V3_WEIGHTS` by default, `NELLY_DETECTOR_WEIGHTS` with `NELLY_DETECTOR_BACKEND=yolo`) is not set or points to a missing file, and when free memory is below `NELLY_MIN_FREE_MEM_GB`. The checks only read; they never start a model and never print a secret.
