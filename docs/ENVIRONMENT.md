@@ -50,7 +50,7 @@ Secrets (API keys) belong in `.env`, which is never committed. Never paste their
 | `NELLY_REGROUND_RETRIES` | Fresh looks after a "the screen changed" refusal (stale, window_*, wrong_window) before escalating. [2] |
 | `NELLY_FIND_RETRIES` | Extra looks when the model finds no usable target on screen; each failure is fed back so it tries another way. 0 = stop at once, max 10. [3] |
 | `NELLY_ACTION_DECIDER` | `legacy` = force the no-model prefix parser. |
-| `NELLY_VERIFIER` | `rule` = force the offline structural verifier. |
+| `NELLY_VERIFIER` | `screen` (or unset) = verify each sub-goal from the worker's last look, text only, no picture sent: the flag's quoted text, file names, paths and numbers must appear on that screen, otherwise one short text-only model call decides; `vlm` = send the screenshot to a vision model (slow); `rule` = structural check only. [screen] |
 
 ## Interim executor (`execution/desktop_adapter.py`)
 
