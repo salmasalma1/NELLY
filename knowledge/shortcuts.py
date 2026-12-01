@@ -78,12 +78,112 @@ APPS: Dict[str, List[Shortcut]] = {
         (("f5",), "reload the page", ""),
         (("alt", "left"), "go back", ""),
     ],
+    "discord": [
+        (("ctrl", "k"), "quick switcher: type a server, channel or person's name and press Enter to jump straight "
+                        "there (the fastest way to open a chat)", ""),
+        (("alt", "up"), "previous channel in this server", ""),
+        (("alt", "down"), "next channel in this server", ""),
+        (("ctrl", "alt", "up"), "previous server", ""),
+        (("ctrl", "alt", "down"), "next server", ""),
+        (("esc",), "close a pop-up or menu", ""),
+        (("shift", "enter"), "new line inside the message without sending", ""),
+        (("enter",), "send the message in the message box", "sends: always asks the user"),
+    ],
+    "whatsapp": [
+        (("ctrl", "f"), "search chats: type a name, then pick the chat", ""),
+        (("ctrl", "n"), "new chat", ""),
+        (("esc",), "close the search or a pop-up", ""),
+        (("shift", "enter"), "new line inside the message without sending", ""),
+        (("enter",), "send the message", "sends: always asks the user"),
+    ],
+    "telegram": [
+        (("esc",), "close a pop-up or leave the search", ""),
+        (("shift", "enter"), "new line inside the message without sending", ""),
+        (("enter",), "send the message", "sends: always asks the user"),
+    ],
+    "teams": [
+        (("ctrl", "e"), "go to the search box at the top", ""),
+        (("ctrl", "n"), "start a new chat", ""),
+        (("ctrl", "shift", "m"), "mute or unmute in a call", ""),
+        (("ctrl", "shift", "o"), "camera on or off in a call", ""),
+        (("shift", "enter"), "new line inside the message without sending", ""),
+        (("enter",), "send the message", "sends: always asks the user"),
+    ],
+    "zoom": [
+        (("alt", "a"), "mute or unmute the microphone", ""),
+        (("alt", "v"), "start or stop the video", ""),
+    ],
+    "outlook": [
+        (("ctrl", "n"), "new email", ""),
+        (("ctrl", "r"), "reply to the selected email", ""),
+        (("ctrl", "e"), "search mail", ""),
+        (("ctrl", "enter"), "send the email being written", "sends: always asks the user"),
+    ],
+    "office": [
+        (("ctrl", "n"), "new document", ""),
+        (("ctrl", "o"), "open a file", ""),
+        (("ctrl", "s"), "save (asks for a name the first time)", "writes a file"),
+        (("f12",), "Save As dialog", ""),
+        (("ctrl", "a"), "select all", ""),
+        (("ctrl", "b"), "bold", ""),
+        (("ctrl", "i"), "italic", ""),
+        (("ctrl", "u"), "underline", ""),
+        (("ctrl", "z"), "undo", ""),
+        (("ctrl", "y"), "redo", ""),
+        (("ctrl", "f"), "find", ""),
+        (("ctrl", "h"), "find and replace", ""),
+        (("ctrl", "home"), "go to the start (Excel: cell A1)", ""),
+    ],
+    "excel": [
+        (("ctrl", "g"), "Go To: type a cell such as B7 and press Enter", ""),
+        (("f2",), "edit the selected cell", ""),
+        (("tab",), "move to the cell on the right", ""),
+        (("enter",), "confirm the cell and move down", ""),
+    ],
+    "powerpoint": [
+        (("ctrl", "m"), "new slide", ""),
+        (("f5",), "start the slide show from the beginning", ""),
+        (("esc",), "end the slide show", ""),
+    ],
+    "paint": [
+        (("ctrl", "n"), "new picture", ""),
+        (("ctrl", "s"), "save", "writes a file"),
+        (("ctrl", "z"), "undo", ""),
+    ],
+    "spotify": [
+        (("space",), "play or pause", ""),
+        (("ctrl", "l"), "go to search: type a song or artist and press Enter", ""),
+        (("ctrl", "right"), "next track", ""),
+        (("ctrl", "left"), "previous track", ""),
+        (("ctrl", "up"), "volume up", ""),
+        (("ctrl", "down"), "volume down", ""),
+    ],
+    "vlc": [
+        (("space",), "play or pause", ""),
+        (("f",), "full screen on or off", ""),
+        (("m",), "mute or unmute", ""),
+        (("ctrl", "o"), "open a file", ""),
+        (("ctrl", "up"), "volume up", ""),
+        (("ctrl", "down"), "volume down", ""),
+    ],
+    "magnifier": [
+        (("win", "+"), "zoom in (starts Magnifier if it is off)", ""),
+        (("win", "-"), "zoom out", ""),
+        (("win", "esc"), "turn Magnifier off", ""),
+    ],
+    "narrator": [
+        (("ctrl", "win", "enter"), "turn Narrator on or off", ""),
+    ],
 }
+# Excel and PowerPoint get the shared Office list too (see shortcuts_for).
 # Calculator digits and + - * / are typed as text into the calculator; no shortcut is needed for them.
 
 _ALIASES = {"explorer": "file explorer", "windows explorer": "file explorer", "notepad.exe": "notepad",
             "calc": "calculator", "chrome": "browser", "google chrome": "browser", "edge": "browser",
-            "microsoft edge": "browser", "firefox": "browser"}
+            "microsoft edge": "browser", "firefox": "browser", "brave": "browser", "word": "office",
+            "wordpad": "office"}
+# apps that get the shared Office list in addition to their own
+_WITH_OFFICE = ("excel", "powerpoint")
 
 # Never pressed by the agent: lock screen, Run dialog (runs commands), system/security screens, power user menu,
 # task manager, and closing a window with Alt+F4 (on the desktop it opens the shut-down dialog).
@@ -95,7 +195,15 @@ _KEY_ALIASES = {"control": "ctrl", "return": "enter", "escape": "esc", "winleft"
 
 
 def app_key(app: Optional[str]) -> str:
+    """Shortcut-table key for an app name. Names the app catalog knows ("Microsoft Word", "discord.exe") are
+    first mapped to the catalog's key, so the planner's spelling does not matter."""
     key = str(app or "").strip().lower()
+    if key not in APPS and key not in _ALIASES:
+        try:
+            from knowledge.apps import app_key as catalog_key          # noqa: PLC0415
+            key = catalog_key(key) or key
+        except Exception:                                            # noqa: BLE001
+            pass
     return _ALIASES.get(key, key)
 
 
@@ -119,7 +227,10 @@ def _lines(items: List[Shortcut]) -> List[str]:
 def shortcuts_for(app: Optional[str]) -> str:
     """The shortcut block for ONE app (plus file dialogs and Windows). Empty string never: Windows is always there."""
     parts = []
-    items = APPS.get(app_key(app))
+    key = app_key(app)
+    items = list(APPS.get(key) or [])
+    if key in _WITH_OFFICE:
+        items += APPS["office"]
     if items:
         parts.append(f"{app}:")
         parts += _lines(items)
