@@ -162,6 +162,71 @@ def _screen_text(vision_ctx) -> str:
         return str(vision_ctx)[:500]
 
 
+# ---- re-plan history ("explorative in-context RL", arXiv:2506.06303) ----------------------------------------
+# A re-plan sees a few earlier attempts with a score from 0 to 1: the best two plus the most recent one, without
+# duplicates, best LAST (models weigh the end of the prompt most). Full history is not shown: it makes the model
+# repeat itself. Scores are heuristic (no extra model call).
+MAX_BEST_ATTEMPTS = 2
+
+
+def score_attempt(round_nodes: list, failed_result: Optional[dict]) -> float:
+    """0..1 for one plan round: verified sub-goals count fully, the failed one counts 0.3 when at least one of
+    its actions went through. A round that ended in a re-plan never scores 1."""
+    round_nodes = [x for x in round_nodes or [] if isinstance(x, dict)]
+    n = len(round_nodes) or 1
+    verified = sum(1 for x in round_nodes if x.get("status") == "verified")
+    partial = 0.0
+    acts = failed_result.get("actions") or [] if isinstance(failed_result, dict) else []
+    if any(str(a.get("result_status") or a.get("status") or "") in ("success", "dry_run") for a in acts
+           if isinstance(a, dict)):
+        partial = 0.3
+    return round(min(0.95, (verified + partial) / n), 2)
+
+
+def summarize_attempt(round_nodes: list, failed_node: Optional[dict], reason: Optional[str],
+                      failed_result: Optional[dict]) -> str:
+    """One line: the plan, how far it got, where and why it stopped, what the worker tried. No screen text."""
+    round_nodes = [x for x in round_nodes or [] if isinstance(x, dict)]
+    titles = [str(x.get("node") or "?") for x in round_nodes]
+    verified = sum(1 for x in round_nodes if x.get("status") == "verified")
+    kinds = {}
+    for a in (failed_result.get("actions") or [] if isinstance(failed_result, dict) else []):
+        if isinstance(a, dict) and a.get("action_type"):
+            kinds[a["action_type"]] = kinds.get(a["action_type"], 0) + 1
+    tried = ", ".join(f"{k} x{v}" for k, v in kinds.items()) or "no action"
+    stop = failed_node.get("node") if isinstance(failed_node, dict) else (failed_node or "?")
+    return (f"plan {titles} -> verified {verified}/{len(titles)}; stopped at {stop!r}: "
+            f"{str(reason or 'unknown')[:160]}; tried: {tried}")
+
+
+def select_attempts(attempts: list) -> list:
+    """Best two by score + the most recent, de-duplicated (same summary keeps the higher score), best last."""
+    valid = [a for a in attempts or [] if isinstance(a, dict) and a.get("summary")]
+    if not valid:
+        return []
+    unique = {}
+    for a in valid:
+        key = a["summary"]
+        if key not in unique or a.get("score", 0) > unique[key].get("score", 0):
+            unique[key] = a
+    pool = list(unique.values())
+    recent = max(pool, key=lambda a: a.get("round", 0))
+    best = sorted(pool, key=lambda a: (a.get("score", 0), a.get("round", 0)), reverse=True)[:MAX_BEST_ATTEMPTS]
+    chosen = {id(a): a for a in best + [recent]}.values()
+    return sorted(chosen, key=lambda a: (a.get("score", 0), a.get("round", 0)))      # best LAST
+
+
+def attempts_block(attempts: list) -> str:
+    chosen = select_attempts(attempts)
+    if not chosen:
+        return ""
+    lines = ["Earlier attempts (score 0 = nothing worked, 1 = fully verified; best attempt last):"]
+    lines += [f"- attempt {a.get('round')} (score {a.get('score', 0):.2f}): {a['summary']}" for a in chosen]
+    lines.append("Do not repeat an approach that scored low. Build on what scored best, and change the part that "
+                 "failed.")
+    return "\n".join(lines)
+
+
 class StrategyProvider:
     def plan(self, task: str, vision_ctx=None, memory_ctx=None, replan_ctx=None) -> List[dict]:
         raise NotImplementedError
@@ -182,6 +247,9 @@ class QwenProvider(StrategyProvider):
                   f"\nWhy: {replan_ctx.get('reason')}"
                   f"\nAlready completed (do not redo): {done}"
                   f"\nAttempt: {replan_ctx.get('attempt')}")
+            history = attempts_block(replan_ctx.get("attempts") or [])
+            if history:
+                u += "\n\n" + history
         return u
 
     def plan(self, task: str, vision_ctx=None, memory_ctx=None, replan_ctx=None) -> List[dict]:

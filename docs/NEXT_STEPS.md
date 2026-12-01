@@ -59,7 +59,7 @@ verification, and a changed screen falls back to the normal loop safely.
 
 ---
 
-## 3. Learn from earlier attempts when re-planning (in-context RL) — planned
+## 3. Learn from earlier attempts when re-planning (in-context RL) — done (module/planning)
 
 **Module:** `module/planning`
 **Why:** a re-plan only sees the last failure reason, so it can repeat a variant of the same mistake.

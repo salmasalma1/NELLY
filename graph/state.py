@@ -35,6 +35,8 @@ class AgentState(TypedDict, total=False):
     latency_ms: Optional[int]
     plan_round: int
     superseded_nodes: list            # nodes a replan replaced (kept for the audit)
+    attempts: list                    # one scored summary per finished plan round (re-plan history)
+    round_start_idx: int              # index of the first node of the current plan round
     cancelled: bool                   # the user stopped the run
     language: str                     # ar | en, of the user's request
     actions: list                     # action level: one row per proposed action (decision, approval, result)
