@@ -57,4 +57,34 @@ assert "press" not in calls and r["status"] == "needs_regrounding" and "keyboard
 # unknown foreground (not Windows): no blocking
 r = run([None])
 assert calls == ["press"], calls
+
+# the approval prompt (y/n in the terminal) moves the focus AFTER the first look: the check runs after Safety,
+# so Discord is focused again before Enter goes out
+state = {"fg": "Discord.exe"}
+
+
+class PromptingSafety:
+    def check(self, req):
+        if req["action_type"] == "press":
+            state["fg"] = "devin.exe"                      # the user typed "y" in the terminal
+        return {"decision": "approved", "risk_level": "low", "mock": True}
+
+
+def execute2(req):
+    calls.append(req["action_type"])
+    if req["action_type"] == "focus_window":
+        state["fg"] = "Discord.exe"
+    return {"action_id": req["action_id"], "task_id": req["task_id"], "status": "success",
+            "verification_status": "not_verified", "strategy_used": "fake", "duration_ms": 0,
+            "output": {"dry_run": False}, "error": None, "screenshot_after_ref": None}
+
+
+calls.clear()
+A.get_safety = lambda: PromptingSafety()
+A.desktop_adapter = types.SimpleNamespace(execute=execute2, live_requested=lambda: True)
+A.foreground_process = lambda: state["fg"]
+seq = [{"action": "press", "keys": ["enter"], "why": "send"}, finish]
+llm.chat_json = lambda s, u, **k: seq.pop(0) if len(seq) > 1 else seq[0]
+r = A.run_app_subgraph("Discord", "send it", ["enter"], "t", flag="x", max_actions=2)
+assert calls == ["focus_window", "press"] and state["fg"] == "Discord.exe", calls
 print("ok")
