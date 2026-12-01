@@ -128,7 +128,8 @@ def run(ex, tool, app, args=None, target=None, observation=None):
 
 def req(action="click", app="Notepad", **extra):
     r = {"action_id": "act-123", "task_id": "t1", "action_type": action, "application": app,
-         "target_element_id": "e3", "parameters": {}, "observation": {"screenshot_id": "s1"}}
+         "target_element_id": "e3", "parameters": {}, "observation": {"screenshot_id": "s1"},
+         "observation_id": "s1"}                          # the bridge binds to exactly this observation (#62)
     r.update(extra)
     return r
 

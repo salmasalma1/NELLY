@@ -65,11 +65,13 @@ if _vision_available():
     from execution import executor_bridge as B
     obs = {"screenshot_id": "s1", "window": WIN, "screen": SCREEN, "elements": [INSIDE, OUTSIDE]}
     out = B.execute({"action_id": "a1", "task_id": "t", "action_type": "click", "application": "Notepad",
-                     "parameters": {}, "target_element_id": "e2", "observation": obs})
+                     "parameters": {}, "target_element_id": "e2", "observation": obs,
+                     "observation_id": "s1"})
     assert out["status"] == "blocked" and out["reject_code"] == "target_outside_window", out
     assert out["action_id"] == "a1" and out["output"]["reject_code"] == "target_outside_window", out
     ok_in = B.execute({"action_id": "a2", "task_id": "t", "action_type": "click", "application": "Notepad",
-                       "parameters": {}, "target_element_id": "e1", "observation": obs})
+                       "parameters": {}, "target_element_id": "e1", "observation": obs,
+                       "observation_id": "s1"})
     assert ok_in["status"] == "success" and ok_in["output"]["dry_run"] is True, ok_in
 
 print("test_target_guard OK")
