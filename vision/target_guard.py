@@ -44,9 +44,17 @@ def _norm_proc(name) -> str:
 
 
 def app_processes(app) -> set:
-    """Process names (no .exe) of a known application; empty when the application is unknown."""
+    """Process names (no .exe) of a known application; empty when the application is unknown.
+    The local table first, then the shared app catalog (knowledge/apps.py: Discord, Word, Spotify, ...)."""
     key = str(app or "").strip().lower()
-    return set(APP_PROCESSES.get(_ALIASES.get(key, key), set()))
+    local = APP_PROCESSES.get(_ALIASES.get(key, key))
+    if local:
+        return set(local)
+    try:
+        from knowledge.apps import processes as _catalog_processes      # noqa: PLC0415
+        return {_norm_proc(p) for p in _catalog_processes(app)}
+    except Exception:                                                     # noqa: BLE001
+        return set()
 
 
 def _centre_px(element: dict, screen: dict) -> Optional[Tuple[float, float]]:

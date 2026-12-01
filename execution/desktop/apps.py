@@ -17,7 +17,8 @@ PROTECTED_PROCESSES = frozenset({
 })
 # ---------------------------------------------------------------------------------------------------------------
 
-# What open_app may start: the same three programs as OPENABLE in execution/desktop_adapter.py.
+# What open_app may start: the three programs below by executable name, plus every app of the shared catalog
+# (knowledge/apps.py) through processes_for() / catalog_launch() below.
 LAUNCH = {
     "notepad": "notepad.exe",
     "explorer": "explorer.exe",
@@ -44,16 +45,31 @@ _ALIASES = {
 
 
 def app_key(name: str | None) -> str | None:
-    """The table key for an application name, or None when it is not a known application."""
+    """The table key for an application name, or None when it is not a known application.
+    The three local apps first, then the shared catalog (knowledge/apps.py)."""
     if not name:
         return None
     n = str(name).strip().lower()
     if n.endswith(".exe"):
         n = n[:-4]
-    return _ALIASES.get(n)
+    if n in _ALIASES:
+        return _ALIASES[n]
+    try:
+        from knowledge.apps import app_key as _catalog_key
+        return _catalog_key(name)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def processes_for(app: str | None) -> frozenset[str]:
     """Process names of the application's windows; empty when the application is unknown or not given."""
     key = app_key(app)
-    return PROCESSES.get(key, frozenset()) if key else frozenset()
+    if not key:
+        return frozenset()
+    if key in PROCESSES:
+        return PROCESSES[key]
+    try:
+        from knowledge.apps import processes as _catalog_processes
+        return _catalog_processes(key)
+    except Exception:  # noqa: BLE001
+        return frozenset()

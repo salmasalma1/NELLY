@@ -148,9 +148,9 @@ class DesktopExecutor:
     def _open_app(self, name: str, stop: threading.Event) -> str:
         key = apps.app_key(name)
         if key is None:
-            raise Blocked("unknown_app", f"{name!r} is not an in-scope app ({', '.join(apps.LAUNCH)})")
+            raise Blocked("unknown_app", f"{name!r} is not an in-scope app (see knowledge/apps.py)")
 
-        procs = apps.PROCESSES[key]
+        procs = apps.processes_for(key)  # CHANGED(orchestrator): the three local apps plus the shared app catalog
         existing = self.windows.windows_of(procs)
         now = time.monotonic()
         fg = self.windows.foreground()
@@ -171,7 +171,13 @@ class DesktopExecutor:
                     return "existing window brought to front"
             raise Blocked("focus_guard", f"{key} is already open but Windows would not bring its window to the front; refusing to launch a duplicate")
 
-        self.windows.launch(apps.LAUNCH[key], apps.LAUNCH_ARGS.get(key, ""))
+        if key in apps.LAUNCH:
+            self.windows.launch(apps.LAUNCH[key], apps.LAUNCH_ARGS.get(key, ""))
+        else:  # CHANGED(orchestrator): catalog apps start through their fixed catalog launch methods
+            from knowledge.apps import launch as _catalog_launch
+            ok, how = _catalog_launch(key)
+            if not ok:
+                raise Blocked("app_not_installed", f"{key}: {how}")
         self._launched[key] = time.monotonic()
         deadline = time.monotonic() + self.launch_timeout_s
         while time.monotonic() < deadline:

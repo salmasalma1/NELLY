@@ -72,6 +72,8 @@ print("executor OK")
 import subprocess
 launched = []
 subprocess.Popen = lambda cmd, *a, **k: launched.append(cmd)
+import shutil                                                       # the catalog checks the PATH first
+shutil.which = lambda name, *a, **k: name if name in ("notepad.exe",) else None
 X.OPEN_WAIT_S = 0
 os.environ["NELLY_LIVE_INPUT"] = "1"; os.environ.pop("NELLY_DRY_RUN", None)
 r = X.execute({**req("open_app"), "parameters": {"app": "Notepad"}}); assert r["status"] == "success" and launched == [["notepad.exe"]], launched
