@@ -1,10 +1,23 @@
 from graph.state import AgentState
 from graph import node_status as ns
 from planner import plan_task
-from reasoning import PlanError
+from reasoning import PlanError, score_attempt, summarize_attempt
 
 
-def _replan_context(state: AgentState, done: int) -> dict:
+def _this_attempt(state: AgentState, done: int) -> dict:
+    """Scored summary of the plan round that just failed (for the re-plan history)."""
+    nodes = state.get("nodes") or []
+    start = min(int(state.get("round_start_idx", 0) or 0), done)
+    round_nodes = nodes[start:]
+    results = state.get("sub_results") or []
+    failed_result = results[done] if len(results) > done else state.get("last_sub_result")
+    return {"round": state.get("plan_round", 1),
+            "score": score_attempt(round_nodes, failed_result),
+            "summary": summarize_attempt(round_nodes, state.get("failed_node"), state.get("replan_reason"),
+                                         failed_result)}
+
+
+def _replan_context(state: AgentState, done: int, attempts: list = None) -> dict:
     """What the planner needs to fix ONE failed step instead of starting over."""
     nodes = state.get("nodes") or []
     return {
@@ -12,6 +25,7 @@ def _replan_context(state: AgentState, done: int) -> dict:
         "failed_node": state.get("failed_node"),
         "completed_nodes": nodes[:done],        # already done and verified: do not redo
         "attempt": state.get("replans", 0),
+        "attempts": attempts or [],             # scored earlier rounds (best two + most recent are shown)
     }
 
 
@@ -48,12 +62,16 @@ def director_node(state: AgentState) -> dict:
         old_nodes = state.get("nodes") or []
         kept_nodes = old_nodes[:done]
         kept_results = (state.get("sub_results") or [])[:done]
+        try:
+            attempts = (state.get("attempts") or []) + [_this_attempt(state, done)]
+        except Exception:                                   # noqa: BLE001  (history must never block a re-plan)
+            attempts = list(state.get("attempts") or [])
 
         try:
             from gateway.performance import component, timed
             with component("director"), timed("director.replan", {"attempt": state.get("replans", 0)}):
                 new_nodes = plan_task(goal, vision_ctx=vision, memory_ctx=kept_results,
-                                      replan_ctx=_replan_context(state, done))
+                                      replan_ctx=_replan_context(state, done, attempts))
         except PlanError as e:
             return _plan_failed(e)
         rnd = state.get("plan_round", 1)
@@ -68,6 +86,8 @@ def director_node(state: AgentState) -> dict:
             "total_steps": len(nodes),
             "plan_round": rnd + 1,
             "superseded_nodes": (state.get("superseded_nodes") or []) + replaced,
+            "attempts": attempts,
+            "round_start_idx": done,
         }
 
     # ---- FIRST PLAN ----
@@ -79,4 +99,4 @@ def director_node(state: AgentState) -> dict:
         return _plan_failed(e)
     nodes = ns.fresh(nodes)
     return {"status": "delegating", "nodes": nodes, "current_node_idx": 0,
-            "sub_results": [], "total_steps": len(nodes), "plan_round": 1}
+            "sub_results": [], "total_steps": len(nodes), "plan_round": 1, "attempts": [], "round_start_idx": 0}
