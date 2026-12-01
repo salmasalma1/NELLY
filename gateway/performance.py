@@ -18,7 +18,7 @@ _ACTIVE: ContextVar["PerformanceRecorder | None"] = ContextVar("nelly_performanc
 _COMPONENT: ContextVar[str | None] = ContextVar("nelly_performance_component", default=None)
 _ATTRIBUTION: ContextVar[dict[str, str]] = ContextVar("nelly_performance_attribution", default={})
 _SAFE_META_KEYS = {
-    "model", "provider_host", "sdk_retries", "timeout_s", "error_type", "node_index",
+    "model", "provider_host", "sdk_retries", "timeout_s", "reasoning_effort", "error_type", "node_index",
     "action_type", "mode", "attempt", "retry_count", "node_id", "step_id",
 }
 

@@ -20,10 +20,10 @@ llm.chat_json = fake
 os.environ.pop("NELLY_PLAN_MODEL", None)
 prov = reasoning.QwenProvider()
 prov.plan("open notepad")
-assert seen[-1][1] == {}, seen                                       # nothing forced by default
+assert seen[-1][1] == {"effort": ""}, seen                           # nothing forced; provider-default effort
 os.environ["NELLY_PLAN_MODEL"] = "big-model"
 prov.plan("open notepad")
-assert seen[-1] == ("big-model", {"force_model": True}), seen
+assert seen[-1] == ("big-model", {"force_model": True, "effort": ""}), seen
 
 def boom(*a, **k):
     raise ValueError("unparseable model answer (after one re-ask): {cut")

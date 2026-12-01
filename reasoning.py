@@ -263,7 +263,8 @@ class QwenProvider(StrategyProvider):
                 extra = {"force_model": True} if os.getenv("NELLY_PLAN_MODEL") else {}
                 with component("planner"):
                     out = llm.chat_json(SYSTEM, user + note, model=os.getenv("NELLY_PLAN_MODEL") or self.model,
-                                        temperature=0.2, **extra)
+                                        temperature=0.2, effort=os.getenv("NELLY_PLAN_REASONING_EFFORT", ""),
+                                        **extra)
             except llm.LLMUnavailable as e:
                 raise PlanError(f"planner has no model: {e}") from e
             except llm.LLMError as e:                         # 401 / 429 / timeout / unreachable: end clearly

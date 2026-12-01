@@ -155,18 +155,25 @@ def list_models(client=None):
         raise err from None
 
 
+_EFFORT = [""]                                          # --effort; "" = provider default
+
+
 def real_call(model, messages, temperature):
     """One call -> {text, seconds, finish, reasoning_tokens, completion_tokens}. Some reasoning models refuse a
     temperature: on HTTP 400 the call is tried once more without it."""
     import openai
     client = _client()
     extra = {"max_tokens": llm.llm_max_tokens()} if llm.llm_max_tokens() else {}
+    effort = llm.reasoning_effort(_EFFORT[0])
+    if effort:
+        extra["reasoning_effort"] = effort
     t = time.time()
     try:
         try:
             r = client.chat.completions.create(model=model, messages=messages, temperature=temperature, **extra)
         except openai.BadRequestError:
             t = time.time()
+            extra.pop("reasoning_effort", None)       # refused: try without effort and temperature
             r = client.chat.completions.create(model=model, messages=messages, **extra)
     except Exception as e:                                   # noqa: BLE001
         err = llm._as_llm_error(e, llm.provider_settings()["base_url"])
@@ -275,6 +282,7 @@ def main(argv=None) -> int:
     ap.add_argument("--models", default="", help="comma-separated model ids to compare")
     ap.add_argument("--role", choices=("decider", "planner", "both"), default="both")
     ap.add_argument("--rounds", type=int, default=2, help="times each case is asked (default 2)")
+    ap.add_argument("--effort", default="", help="reasoning effort: none, minimal, low, medium, high (default: provider's)")
     a = ap.parse_args(argv)
 
     if not llm.available():
@@ -302,6 +310,9 @@ def main(argv=None) -> int:
     roles = ["decider", "planner"] if a.role == "both" else [a.role]
     print(f"{len(DECIDER_CASES)} decider cases, {len(PLANNER_CASES)} planner cases, {a.rounds} round(s); "
           f"synthetic screens\n")
+    _EFFORT[0] = a.effort
+    if a.effort:
+        print(f"reasoning effort: {llm.reasoning_effort(a.effort) or 'ignored (unknown value)'}")
     res = bench(models, roles, max(1, a.rounds))
     rec = recommend(res)
     print("\nSUGGESTION (synthetic cases only; confirm with a live dry run)")
