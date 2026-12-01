@@ -59,26 +59,54 @@ screen.
    says "checked on the screen" only when a check on the screen confirmed every step.
 
 
-## Quick start
+## Quick start (try NELLY on your own PC)
 
-Requirements: Windows 10 or 11, Python 3, and an API key for any OpenAI-compatible model provider.
+You need: Windows 10 or 11, Python 3.10 to 3.13 (PaddleOCR has no 3.14 build), about 8 GB of free RAM, an API key
+for any OpenAI-compatible model provider, and the detector weights file `best.pt` (not in git: ask the team).
 
-```bash
-git clone https://github.com/salmasalma1/NELLY.git
-cd NELLY
+**1. Get the code and install**
+
+```powershell
+git clone https://github.com/salmasalma1/NELLY.
+cd NELLY.
+python -m venv .venv
+.\.venv\Scripts\activate
 pip install -r requirements.txt
-copy .env.example .env        # then fill in NELLY_LLM_API_KEY, NELLY_LLM_BASE_URL, NELLY_LLM_MODEL
+pip install -r requirements-vision.txt      # screen reading: capture, UI Automation, detector, OCR (large)
 ```
 
-```bash
-python run.py "open Notepad and type hello"     # one task (dry run: nothing is really clicked)
-python run.py                                   # interactive: type tasks; "stop" or Ctrl+C stops; "exit" leaves
-python run.py --trace "your task"               # also writes runs/run_<id>.json and an HTML viewer
+**2. Settings**
+
+```powershell
+copy .env.example .env
+notepad .env
 ```
 
-Real screen reading needs vision package (`nelly_vision`, `contracts`) installed, with
-`NELLY_OMNIPARSER_V3_WEIGHTS` pointing at the detector weights. Without vision. When you are ready for real input, set `NELLY_LIVE_INPUT=1`, start with harmless tasks,
-and stay at the machine.
+Fill in `NELLY_LLM_API_KEY`, `NELLY_LLM_BASE_URL` and `NELLY_LLM_MODEL`. Put `best.pt` at
+`models\omniparser_v3\best.pt` inside the clone (create the folders; git ignores them) and no path is needed;
+if you keep it somewhere else, uncomment `NELLY_OMNIPARSER_V3_WEIGHTS` and set the real path. `.env` is git-ignored: never commit it or paste the key anywhere.
+
+For Arabic in PowerShell, run once per window: `chcp 65001` and `$env:PYTHONUTF8 = "1"`.
+
+**3. Dry run first (nothing is clicked or typed)**
+
+```powershell
+python run.py --trace "open Notepad and type hello"
+```
+
+The first run downloads the OCR models and takes a few minutes. Check the start-up lines: no warning about the
+detector weights, and the model name you set. The trace and an HTML viewer go to `runs\`.
+
+**4. Real input, only when you are at the machine**
+
+```powershell
+$env:NELLY_LIVE_INPUT = "1"
+python run.py --trace
+```
+
+Then type a task. Start with harmless ones (Notepad, Calculator). Sending, deleting, buying and similar always ask
+`y/n` first. To stop: type `stop`, press Ctrl+C, or move the mouse into a screen corner. Minimize other AI agent
+windows and keep your hands off the mouse and keyboard while it works.
 
 ## Configuration
 

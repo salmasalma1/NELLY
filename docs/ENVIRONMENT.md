@@ -90,6 +90,7 @@ Secrets (API keys) belong in `.env`, which is never committed. Never paste their
 | `NELLY_TRACE` | `1` = same as `python run.py --trace`: write `runs/run_<id>.json` and `.html` (the run viewer page). |
 | `NELLY_TRACE_DIR` | Folder for the trace files. [runs] |
 | `NELLY_TRACE_FULL` | `1` keeps window titles and screen text in the trace. Default: hidden. Such a file is private; clean it before showing it. |
+| `NELLY_TEST_CAPTURE_DIR` | Folder (outside the repository; a path inside it is refused) where every look of a test session is kept: screenshot, boxed screenshot, full observation, and a summary with the vision time per part, element counts per source and the decision. Off when unset. The files are private. |
 
 ## Start-up checks
 
