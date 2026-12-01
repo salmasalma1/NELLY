@@ -128,7 +128,7 @@ def run(ex, tool, app, args=None, target=None, observation=None):
 
 def req(action="click", app="Notepad", **extra):
     r = {"action_id": "act-123", "task_id": "t1", "action_type": action, "application": app,
-         "target_element_id": "e3", "parameters": {}, "observation": {"screenshot_id": "s1"},
+         "target_element_id": "e3", "parameters": {}, "observation": {"screenshot_id": "s1", "elements": [{"id": "e3"}]},
          "observation_id": "s1"}                          # the bridge binds to exactly this observation (#62)
     r.update(extra)
     return r
@@ -176,9 +176,9 @@ W = FakeWindows("notepad.exe")
 res = run(executor(W, I), "click_element", "Notepad", target="e3",
           observation={"screenshot_id": "s1", "window": {"process": "chrome.exe"}})
 assert res.status == "blocked" and res.error.startswith("wrong_window: focus_changed:"), res
-mapped = B.from_action_result(req(), res, 0, dry=False)
+mapped = B.from_action_result(req(action_id="a1"), res, 0, dry=False)   # same id as run()'s call_id
 assert mapped["status"] == "blocked" and mapped["reject_code"] == "wrong_window", mapped
-assert "focus_changed" in mapped["error"] and mapped["action_id"] == "act-123", mapped
+assert "focus_changed" in mapped["error"] and mapped["action_id"] == "a1", mapped
 assert I.events == [], I.events
 
 # 6) an exception during input releases Ctrl/Shift/Alt/Win (fake pyautogui + fake keyboard, no mouse events)
@@ -199,9 +199,9 @@ table = [("ok", None, "success", None), ("blocked", "stale: observation too old"
          ("blocked", "wrong_window: focus_guard: x", "blocked", "wrong_window"),
          ("skipped", "stopped by the user", "cancelled", None), ("error", "OSError: x", "failed", "executor_error")]
 for reported, err, ours, code in table:
-    out = B.from_action_result(req(), ActionResult(call_id="other-id", status=reported, error=err), 0, dry=False)
+    out = B.from_action_result(req(), ActionResult(call_id="act-123", status=reported, error=err), 0, dry=False)
     assert (out["status"], out["reject_code"], out["action_id"]) == (ours, code, "act-123"), (reported, out)
-    assert out["evidence"]["executor_status"] == reported and out["evidence"]["call_id_matches"] is False
+    assert out["evidence"]["executor_status"] == reported and out["evidence"]["call_id_matches"] is True
     assert out["output"]["reject_code"] == code
 
 # 8) a protected process is refused, even if someone maps an application to it
