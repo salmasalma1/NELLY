@@ -92,7 +92,7 @@ def destructive_reason(action_type: str, params: dict = None, element_text: str 
     return ""
 
 
-# Applications the schema allows; anything else always asks. Override: NELLY_APP_ALLOWLIST=a,b,c
+# Applications the schema allows, plus the app catalog; anything else always asks. Override: NELLY_APP_ALLOWLIST=a,b,c
 SCHEMA_APPS = ("Chrome", "Edge", "Notepad", "File Explorer", "Basic System Dialog")
 
 # One table = the policy modes (resolved once, written into every decision).
@@ -143,6 +143,22 @@ def _allowed_apps() -> set:
     return {n.lower() for n in names if n}
 
 
+def app_allowed(app: str) -> bool:
+    """In the allowlist. Without NELLY_APP_ALLOWLIST: the schema apps plus every app in the shared app catalog
+    (knowledge/apps.py; forbidden apps such as terminals and regedit are never in it). With the variable set,
+    only the names it lists."""
+    a = (app or "").strip().lower()
+    if a in _allowed_apps():
+        return True
+    if os.getenv("NELLY_APP_ALLOWLIST"):
+        return False
+    try:
+        from knowledge.apps import app_key                     # noqa: PLC0415
+        return app_key(a) is not None
+    except Exception:                                          # noqa: BLE001
+        return False
+
+
 def normalize_decision(d) -> dict:
     """Force a backend answer into the frozen vocabulary; fail closed on anything else."""
     if not isinstance(d, dict):
@@ -175,7 +191,7 @@ class MockSafety:
         if any(w in action for w in ALWAYS_ASK):
             return {**base, "decision": NEEDS_USER_APPROVAL, "always_ask": True,
                     "reason": f"always-ask action: {action}"}
-        if app and app not in _allowed_apps():
+        if app and not app_allowed(app):
             return {**base, "decision": NEEDS_USER_APPROVAL, "always_ask": True,
                     "reason": f"application outside the allowlist: {request.get('application')}"}
         if mode == "strict" and risk != "low":
