@@ -82,7 +82,10 @@ class DesktopExecutor:
                 raise Blocked("dry_run", "real input is off: set NELLY_LIVE_INPUT=1 to act (nothing was sent)")
             if call.tool == "open_app":
                 note = self._open_app(call.args["name"], stop)
-                self._wait(self.launch_settle_s, stop)       # a just-launched app drops keys until it is ready
+                # A newly launched app may need a short settle period. Existing foreground or
+                # re-activated windows are already ready; do not pay the launch delay again.
+                if note.startswith("launched"):
+                    self._wait(self.launch_settle_s, stop)
                 self.log.append({"tool": call.tool, "note": note})
                 return ActionResult(status="ok", **base)
             if call.tool == "wait":
@@ -92,6 +95,7 @@ class DesktopExecutor:
                 raise Blocked("no_application", f"{call.tool} needs an application; none was given")
             if not apps.processes_for(app):  # CHANGED(orchestrator): unknown application -> refuse (same hole as no app)
                 raise Blocked("unknown_app", f"{app!r} is not a known application ({', '.join(apps.PROCESSES)})")
+            point = None
             self._focus(app, observation, pointer=call.target_element_id is not None)
             if call.target_element_id is not None:
                 point = self._resolve(observation, call.target_element_id)
@@ -145,65 +149,100 @@ class DesktopExecutor:
         key = apps.app_key(name)
         if key is None:
             raise Blocked("unknown_app", f"{name!r} is not an in-scope app ({', '.join(apps.LAUNCH)})")
+
         procs = apps.PROCESSES[key]
-        existing = set(self.windows.windows_of(procs))
-        recent = self._launched.get(key)
-        if recent and time.monotonic() - recent < 60 and existing:
-            # Launched moments ago (a retry): bring that window forward instead of opening yet another one.
-            if any(self.windows.activate(h) for h in self.windows.windows_of(procs)):
-                return "launched earlier in this task, brought to front"
+        existing = self.windows.windows_of(procs)
+        now = time.monotonic()
+        fg = self.windows.foreground()
+
+        # Idempotent open: if the requested app is already foreground, do not launch a duplicate.
+        if fg and str(fg.get("process") or "").lower() in procs:
+            self._launched[key] = now
+            return "already in front"
+
+        # Prefer an existing window regardless of when this executor was created. The old code
+        # only did this for windows launched in the previous 60 seconds, then could start a
+        # second Notepad process and wait the full launch timeout before trying the old window.
+        if existing:
+            self._check_stop(stop)
+            for hwnd in existing:
+                if self.windows.activate(hwnd):
+                    self._launched[key] = time.monotonic()
+                    return "existing window brought to front"
+            raise Blocked("focus_guard", f"{key} is already open but Windows would not bring its window to the front; refusing to launch a duplicate")
+
         self.windows.launch(apps.LAUNCH[key], apps.LAUNCH_ARGS.get(key, ""))
         self._launched[key] = time.monotonic()
         deadline = time.monotonic() + self.launch_timeout_s
         while time.monotonic() < deadline:
             self._check_stop(stop)
             fg = self.windows.foreground()
-            if fg and fg["process"].lower() in procs:
+            if fg and str(fg.get("process") or "").lower() in procs:
                 return "launched and in front"
-            new = [h for h in self.windows.windows_of(procs) if h not in existing]
-            if new and self.windows.activate(new[0]):
+            new = self.windows.windows_of(procs)
+            if new and any(self.windows.activate(hwnd) for hwnd in new):
                 return "launched, brought to front"
             self.sleep(self.poll_s)
-        # The app may have opened a tab in a window that already existed (Windows 11 Notepad does).
+
+        # Do not launch a second copy on timeout. If the newly started app did create a window,
+        # make one final activation attempt before refusing.
         for hwnd in self.windows.windows_of(procs):
+            self._check_stop(stop)
             if self.windows.activate(hwnd):
-                return "existing window brought to front"
+                return "launched, existing window brought to front"
         raise Blocked("focus_guard", f"{key} did not come to the front within {self.launch_timeout_s:.0f} s")
 
     def _focus(self, app: str | None, observation: dict[str, Any] | None, *, pointer: bool) -> None:
+        """Require the foreground top-level window to match the window that was observed.
+
+        Same-process windows are not interchangeable. Owned system dialogs are accepted only
+        when Win32 proves they share the same root-owner window with the observed window.
+        """
         procs = apps.processes_for(app)
         self._locked = None
+        if not procs:
+            raise Blocked("unknown_app", f"{app!r} has no trusted process mapping")
         fg = self.windows.foreground()
-        if fg is None:
+        if not fg:
             raise Blocked("focus_guard", "no foreground window")
-        if procs:
-            if fg["process"].lower() not in procs:
-                if not any(self.windows.activate(h) for h in self.windows.windows_of(procs)):
-                    raise Blocked("focus_guard", f"{app} is not open or cannot be brought to the front")
-                self.sleep(self.focus_settle_s)
-                fg = self.windows.foreground()
-                if fg is None or fg["process"].lower() not in procs:
-                    raise Blocked("focus_guard", f"{app} did not stay in front")
-                # CHANGED(orchestrator): an approval prompt in the terminal takes the focus after the screen was read. If the
-                # screen WAS read from this very window (same hwnd) and it is in front again, nothing moved: go on.
-                # Only when the elements came from another window do we ask for a fresh look.
-                seen_hwnd = ((observation or {}).get("window") or {}).get("hwnd")
-                if pointer and not (seen_hwnd and seen_hwnd == fg["hwnd"]):
-                    raise Blocked("focus_changed", f"{app} was brought to the front; re-read the screen")
-            if pointer:
-                seen = ((observation or {}).get("window") or {}).get("process", "").lower()
-                if seen not in procs:
-                    raise Blocked("focus_changed", f"the screen was read from {seen or 'an unknown window'}, "
-                                                   f"not {app}")
-        else:
-            if fg["process"].lower() in apps.PROTECTED_PROCESSES:
-                raise Blocked("focus_guard", f"{fg['process']} is protected and no app was named for this step")
-            seen_hwnd = ((observation or {}).get("window") or {}).get("hwnd")
-            if seen_hwnd and seen_hwnd != fg["hwnd"]:
-                raise Blocked("focus_changed", "the foreground window changed since the screen was read")
-        if fg["process"].lower() in apps.PROTECTED_PROCESSES:
-            raise Blocked("focus_guard", f"{fg['process']} is protected")
-        self._locked = fg["hwnd"]
+        fg_proc = str(fg.get("process") or "").strip().lower()
+        seen = (observation or {}).get("window") or {}
+        seen_proc = str(seen.get("process") or "").strip().lower()
+        seen_hwnd = seen.get("hwnd")
+        if seen_proc not in procs and not _hwnd_owner_process_matches(int(seen_hwnd or 0), procs):
+            raise Blocked("focus_changed", f"the observation belongs to {seen_proc or 'an unknown process'}, not {app} or its owned dialog")
+        if not seen_hwnd:
+            raise Blocked("focus_changed", "the observation has no window handle; re-read before input")
+
+        if fg_proc not in procs and not _hwnd_owner_process_matches(int(fg.get("hwnd") or 0), procs):
+            # We may bring the app forward, but the old screenshot is no longer a safe basis
+            # for input. Force a fresh observation instead of typing/clicking immediately.
+            windows = self.windows.windows_of(procs)
+            if not any(self.windows.activate(hwnd) for hwnd in windows):
+                raise Blocked("focus_guard", f"{app} is not open or cannot be brought to the front")
+            self.sleep(self.focus_settle_s)
+            fg = self.windows.foreground()
+            fg_proc = str((fg or {}).get("process") or "").strip().lower()
+            if not fg or fg_proc not in procs:
+                raise Blocked("focus_guard", f"{app} did not stay in front")
+            # CHANGED(orchestrator): an approval prompt in the terminal takes the focus after the screen was read. If the
+            # screen WAS read from this very window (same hwnd) and it is in front again, nothing moved: go on.
+            # Only when the elements came from another window do we ask for a fresh look.
+            if fg.get("hwnd") is None or int(fg["hwnd"]) != int(seen_hwnd):
+                raise Blocked("focus_changed", f"{app} was brought to the front; re-read the screen before input")
+
+        foreground_hwnd = fg.get("hwnd")
+        if foreground_hwnd is None:
+            raise Blocked("focus_changed", "foreground window has no handle")
+        if int(seen_hwnd) != int(foreground_hwnd) and not _same_window_context(
+                int(seen_hwnd), int(foreground_hwnd), procs,
+                related_hwnds=seen.get("related_hwnds"),
+                active_hwnd=seen.get("active_hwnd"),
+                captured_foreground=seen.get("foreground")):
+            raise Blocked("focus_changed", "the foreground HWND is outside the observed Win32 root-owner family; re-read before input")
+        if fg_proc in apps.PROTECTED_PROCESSES:
+            raise Blocked("focus_guard", f"{fg_proc} is protected")
+        self._locked = int(foreground_hwnd)
 
     def _still_in_front(self) -> None:
         """Right before each batch of input: the user (or a pop-up) may have moved the focus since the guard."""
@@ -418,14 +457,33 @@ class SendInputKeyboard:
             time.sleep(self.delay_s * (6 if not ch.isalnum() else 1))
 
     def chord(self, keys: list[str]) -> None:
+        """Send a bounded key chord; always release modifiers if SendInput is interrupted."""
         UP, EXT = 0x0002, 0x0001
-        codes = [VK[k] for k in keys]
+        if not isinstance(keys, list) or not keys or len(keys) > 4:
+            raise ValueError("a key chord must contain between one and four keys")
+        try:
+            codes = [VK[k] for k in keys]
+        except KeyError as exc:
+            raise ValueError(f"unsupported key in chord: {exc.args[0]!r}") from None
         down = [self._key(vk=c, flags=EXT if c in EXTENDED else 0) for c in codes]
         up = [self._key(vk=c, flags=UP | (EXT if c in EXTENDED else 0)) for c in reversed(codes)]
-        self._send(*down)
-        time.sleep(0.03)
-        self._send(*up)
-        time.sleep(0.05)
+        completed = False
+        try:
+            self._send(*down)
+            time.sleep(0.03)
+            self._send(*up)
+            completed = True
+            time.sleep(0.05)
+        finally:
+            if not completed:
+                try:
+                    self._send(*up)
+                except Exception:
+                    pass
+                try:
+                    self.release_modifiers()
+                except Exception:
+                    pass
 
     def release_modifiers(self) -> None:
         self._send(*[self._key(vk=VK[k], flags=0x0002 | (0x0001 if VK[k] in EXTENDED else 0))
@@ -459,34 +517,65 @@ class PyAutoGuiInput:
             self.keys.type(text)
 
     def _paste(self, text: str) -> bool:
-        """One Ctrl+V instead of one key per character: per-character input raced inside Notepad ('Hello LLLLY'
-        twice in live runs). The clipboard is borrowed only when it holds plain text or nothing, so an image or a
-        file list is never lost; the user's text is put back, and ours is kept out of clipboard history."""
+        """Paste quickly while restoring every supported text format even if input is interrupted."""
         import win32clipboard as cb
         text_formats = {cb.CF_UNICODETEXT, cb.CF_TEXT, cb.CF_OEMTEXT, cb.CF_LOCALE}
         if not _open_clipboard(cb):
             return False
+        old_data = {}
         try:
-            formats, f = [], 0
-            while (f := cb.EnumClipboardFormats(f)):
-                formats.append(f)
-            if any(f not in text_formats for f in formats):
+            formats, fmt = [], 0
+            while True:
+                fmt = cb.EnumClipboardFormats(fmt)
+                if not fmt:
+                    break
+                formats.append(fmt)
+            if any(fmt not in text_formats for fmt in formats):
                 return False
-            previous = cb.GetClipboardData(cb.CF_UNICODETEXT) if cb.CF_UNICODETEXT in formats else None
+            for fmt in formats:
+                try:
+                    old_data[fmt] = cb.GetClipboardData(fmt)
+                except Exception:
+                    return False
             cb.EmptyClipboard()
-            cb.SetClipboardData(cb.CF_UNICODETEXT, text)
-            cb.SetClipboardData(cb.RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing"), b"\0")
+            try:
+                cb.SetClipboardData(cb.CF_UNICODETEXT, text)
+                try:
+                    marker = cb.RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing")
+                    cb.SetClipboardData(marker, b"\0")
+                except Exception:
+                    pass
+            except Exception:
+                # If writing our temporary payload fails after EmptyClipboard, restore the
+                # original formats while the clipboard is still open, then fall back to keys.
+                try:
+                    cb.EmptyClipboard()
+                    for old_fmt, old_value in old_data.items():
+                        cb.SetClipboardData(old_fmt, old_value)
+                except Exception:
+                    pass
+                return False
         finally:
             cb.CloseClipboard()
-        self.keys.chord(["ctrl", "v"])
-        time.sleep(0.3)                                     # let the paste finish before the clipboard changes back
-        if _open_clipboard(cb):
-            try:
-                cb.EmptyClipboard()
-                if previous is not None:
-                    cb.SetClipboardData(cb.CF_UNICODETEXT, previous)
-            finally:
-                cb.CloseClipboard()
+
+        restore_error = None
+        try:
+            self.keys.chord(["ctrl", "v"])
+            time.sleep(0.3)
+        finally:
+            if _open_clipboard(cb):
+                try:
+                    cb.EmptyClipboard()
+                    for fmt, value in old_data.items():
+                        cb.SetClipboardData(fmt, value)
+                except Exception as exc:  # clipboard restoration should be visible, not silent
+                    restore_error = exc
+                finally:
+                    cb.CloseClipboard()
+            else:
+                restore_error = RuntimeError("could not reopen the clipboard to restore its previous contents")
+        if restore_error is not None:
+            print(f"[input] warning: clipboard restoration failed: {type(restore_error).__name__}")
         return True
 
     def hotkey(self, keys: list[str]) -> None:
@@ -524,3 +613,50 @@ class PyAutoGuiInput:
                 self.gui.mouseUp(button=button)
             except Exception:
                 pass
+
+def _hwnd_owner_process_matches(hwnd: int, processes) -> bool:
+    """Check the root-owner process for a brokered/owned system dialog."""
+    try:
+        if not hwnd:
+            return False
+        import psutil
+        import win32gui
+        import win32process
+        root_owner = win32gui.GetAncestor(int(hwnd), 3)  # GA_ROOTOWNER
+        if not root_owner:
+            return False
+        pid = win32process.GetWindowThreadProcessId(root_owner)[1]
+        import ntpath
+        name = ntpath.basename(psutil.Process(pid).name()).strip().lower()
+        if name.endswith(".exe"):
+            name = name[:-4]
+        wanted = {str(item).strip().lower()[:-4] if str(item).strip().lower().endswith(".exe")
+                  else str(item).strip().lower() for item in processes}
+        return name in wanted
+    except Exception:
+        return False
+
+def _same_window_context(observed_hwnd: int, foreground_hwnd: int, processes=None, *,
+                         related_hwnds=None, active_hwnd=None, captured_foreground=None) -> bool:
+    """Allow the same HWND, or a dialog already visible and active in the captured app state.
+
+    A newly opened dialog after the screenshot is NOT safe to inherit the old target: it was not
+    part of the observed UI. For a differing HWND, require all three proofs: same Win32
+    GA_ROOTOWNER/process family, the dialog was enumerated as related at capture time, and it
+    was already the active window at capture time. `_still_in_front()` then keeps the exact HWND
+    locked through every subsequent input batch.
+    """
+    if not observed_hwnd or not foreground_hwnd:
+        return False
+    if int(observed_hwnd) == int(foreground_hwnd):
+        return True
+    related = {int(v) for v in (related_hwnds or ()) if v}
+    if (captured_foreground is not True or int(foreground_hwnd) not in related
+            or int(active_hwnd or 0) != int(foreground_hwnd)):
+        return False
+    try:
+        from nelly_vision.win32_state import same_window_family
+        return bool(same_window_family(int(observed_hwnd), int(foreground_hwnd),
+                                       allowed_processes=set(processes or ())))
+    except Exception:
+        return False

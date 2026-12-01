@@ -10,5 +10,7 @@ pyautogui>=0.9.54
 pyperclip>=1.8   # optional: typing non-ASCII text (Arabic)
 
 # Desktop executor (execution/desktop/, via NELLY_EXECUTOR=desktop); versions as in .venv
-psutil==7.2.2
-pywin32==312; sys_platform == "win32"
+# psutil and pywin32 are also used here; they are pinned once, in requirements-vision.txt
+
+# Vision package (nelly_vision, contracts): see requirements-vision.txt
+-r requirements-vision.txt

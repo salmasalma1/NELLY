@@ -33,6 +33,14 @@ Secrets (API keys) belong in `.env`, which is never committed. Never paste their
 | `NELLY_MIN_FREE_MEM_GB` | Free memory (RAM + page file) below which OCR is never started (it crashed the process when memory was low). [3] |
 | `NELLY_MAX_OBS_AGE` | Maximum age in seconds of an observation used for a click (our resolver and, through the bridge, the desktop executor). [15] |
 | `NELLY_OCR_LANGS`, `NELLY_DETECTOR_IMGSZ` | Read by the vision package itself (OCR languages, detector input size). |
+| `NELLY_DETECTOR_BACKEND` | Detector of the vision package: `omniparser_v3` (YOLOv9 TorchScript, CPU), `yolo` (legacy Ultralytics detector, needs `ultralytics`), `edge` (classical edge proposals, needs opencv) or `none`. [omniparser_v3] |
+| `NELLY_OMNIPARSER_V3_WEIGHTS` | Path to the `omniparser_v3` detector weights. Weights are never in git or installed by pip. [`models/omniparser_v3/best.pt` in the repository root; `models/` is git-ignored] |
+| `NELLY_MODELS_DIR` | Model cache folder defined by the vision package (not used by the default code paths). [`~/.cache/nelly`] |
+| `NELLY_UIA_ENABLED` | `0` = do not read Windows UI Automation controls (read-only; it never invokes controls or reads password values). [1] |
+| `NELLY_UIA_FAST_PATH` | `0` = do not ground a target directly from a confident UI Automation match. [1] |
+| `NELLY_UIA_MAX_NODES`, `NELLY_UIA_MAX_DEPTH`, `NELLY_UIA_TIMEOUT` | Limits of one UI Automation walk: controls read, tree depth, seconds. [450, 9, 2.0] |
+| `NELLY_ALLOW_REMOTE_VLM` | `1` = allow the vision package to send a screenshot to a remote VLM. Off by default, and screens with password fields are always refused. Our adapter also calls vision with `allow_vlm=False`. [0] |
+| `NELLY_QWEN_BASE_URL`, `NELLY_QWEN_MODEL`, `NELLY_QWEN_TIMEOUT` | VLM fallback endpoint (OpenAI-compatible; a `localhost` URL counts as local), model name and timeout in seconds. The key is read from `GROQ_API_KEY`. [`https://api.groq.com/openai/v1`, `qwen/qwen3.8-27b`, 30] |
 
 ## Worker
 

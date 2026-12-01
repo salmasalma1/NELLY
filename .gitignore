@@ -27,3 +27,9 @@ vendor/
 *.log
 graph_checkpoints.db
 runs/
+
+# --- model weights: never in git (path via NELLY_OMNIPARSER_V3_WEIGHTS etc.) --
+*.pt
+*.onnx
+*.safetensors
+models/

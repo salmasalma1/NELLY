@@ -122,6 +122,8 @@ def executor(windows, inputs, live=True):
 
 
 def run(ex, tool, app, args=None, target=None, observation=None):
+    if observation is None and app and apps.processes_for(app):   # input needs a screen read from that app window
+        observation = {"screenshot_id": "s1", "window": {"process": sorted(apps.processes_for(app))[0], "hwnd": 1}}
     call = ToolCall(call_id="a1", tool=tool, args=args or {}, target_element_id=target)
     return ex.execute(call, observation=observation, stop=__import__("threading").Event(), app=app)
 
