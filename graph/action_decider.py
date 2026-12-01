@@ -162,7 +162,8 @@ SYSTEM_LOOP = """You are the hands of a Windows desktop agent working on ONE sub
 You see the live screen and what you already did. Choose the NEXT single action.
 
 Allowed actions: click, double_click, type, press, scroll, focus_window, open_app, finish.
-- click / type need "element_id" copied EXACTLY from the list. type also needs "text".
+- click / type need "element_id" copied EXACTLY from the list. type also needs "text". type clicks into that
+  element itself before typing: never spend a separate click just to focus a field.
 - double_click opens the item under an element (a file, a folder, an icon): it needs "element_id". Use it
   to open a file or folder shown in a list; a single click only selects it.
 - press needs "keys": a list like ["ctrl","s"]. Each look at the screen is slow, so prefer a shortcut from the
