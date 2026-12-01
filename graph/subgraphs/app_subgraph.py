@@ -272,13 +272,6 @@ def _perform(decision: dict, app: str, task_id: str, safety, sub_result: dict, c
             _bring_app_forward(app, task_id, sub_result, ctx)
             sub_result["reground_code"] = "wrong_window"
         return False, None
-    if live and decision.get("action") in KEYBOARD_ONLY:
-        focused, why_not = _keyboard_focus_ok(app, task_id, sub_result, ctx)
-        if not focused:
-            sub_result["status"] = "needs_regrounding"
-            sub_result["error"] = why_not
-            sub_result["reground_code"] = "wrong_window"         # the loop may look again (bounded)
-            return False, None
     req = _build_request(decision, app, task_id)
 
     verdict = normalize_decision(safety.check(req))      # whatever it returns, only the frozen words count
@@ -303,6 +296,16 @@ def _perform(decision: dict, app: str, task_id: str, safety, sub_result: dict, c
         sub_result["error"] = "request changed after it was approved; not executed"
         return False, None
 
+    # Keyboard focus is checked LAST, right before the key goes out: answering an approval (y/n) in the terminal
+    # moves the focus to the terminal, and a key pressed then would land in NELLY's own prompt.
+    if live and decision.get("action") in KEYBOARD_ONLY:
+        focused, why_not = _keyboard_focus_ok(app, task_id, sub_result, ctx)
+        if not focused:
+            _record_action(sub_result, req, verdict, element)
+            sub_result["status"] = "needs_regrounding"
+            sub_result["error"] = why_not
+            sub_result["reground_code"] = "wrong_window"         # the loop may look again (bounded)
+            return False, None
     exec_result = _act(req)
     sub_result["last_execution_result"] = exec_result
     _record_action(sub_result, req, verdict, element, exec_result, ran=True)

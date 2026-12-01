@@ -235,7 +235,8 @@ Allowed actions: click, double_click, type, press, scroll, focus_window, open_ap
 - Saving, creating folders and similar are done through the app itself (for example ctrl+s, then type the name
   into the File name box and press enter; in File Explorer ctrl+shift+n, type the name, enter).
 - finish: the "done when" condition is visibly true on the CURRENT screen, or every hint is
-  accomplished. Do not finish just because you are out of ideas.
+  accomplished. Do not finish just because you are out of ideas. Text still in an input or message box is typed,
+  not sent: finish a "send" sub-goal only when the message shows in the message list.
 - If this sub-goal's app is not open yet, use open_app; if it is open but another window is in front, use
   focus_window. Never answer "none" only because the app is not on screen yet.
 - If it cannot be done from this screen, answer action "none" and say why, naming what you see on THIS screen.
