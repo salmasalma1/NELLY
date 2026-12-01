@@ -44,9 +44,9 @@ def main(argv):
     allow = "--allow-task" in argv
     argv = [a for a in argv if a not in ("--trace", "--allow-task")]
     quiet = os.getenv("NELLY_QUIET") == "1"
+    import llm                                               # loads .env first; provider host + model (never the key)
     from vision.env_check import print_startup_warnings      # F6: detector / memory (read-only, no secrets)
-    print_startup_warnings()
-    import llm                                               # provider host + model in use (never the key)
+    print_startup_warnings()                                 # after .env is loaded, or set weights look "not set"
     for line in llm.startup_lines():
         print(line)
     session = Session(on_event=None if quiet else _progress, allow_task=allow)
