@@ -31,7 +31,7 @@ Secrets (API keys) belong in `.env`, which is never committed. Never paste their
 | `NELLY_OCR_STARTUP_TIMEOUT`, `NELLY_OCR_REQUEST_TIMEOUT`, `NELLY_OCR_SHUTDOWN_TIMEOUT` | Seconds for the worker to start, to answer one read, and to stop. Invalid values use the default. [120, 60, 5] |
 | `NELLY_TOP_ELEMENTS` | How many screen elements the model sees, most relevant to the goal first (10 to 200). More = more tokens and time per decision. [60] |
 | `NELLY_MIN_FREE_MEM_GB` | Free memory (RAM + page file) below which OCR is never started (it crashed the process when memory was low). [3] |
-| `NELLY_MAX_OBS_AGE` | Maximum age in seconds of an observation used for a click (our resolver and, through the bridge, the desktop executor). [15] |
+| `NELLY_MAX_OBS_AGE` | Maximum age in seconds of an observation used for a click (our resolver and, through the bridge, the desktop executor). [15] On a CPU one look takes longer than 15 s, so `.env.example` sets 120; window moves and resizes are still checked before each click. |
 | `NELLY_OCR_LANGS`, `NELLY_DETECTOR_IMGSZ` | Read by the vision package itself (OCR languages, detector input size). |
 | `NELLY_DETECTOR_BACKEND` | Detector of the vision package: `omniparser_v3` (YOLOv9 TorchScript, CPU), `yolo` (legacy Ultralytics detector, needs `ultralytics`), `edge` (classical edge proposals, needs opencv) or `none`. [omniparser_v3] |
 | `NELLY_OMNIPARSER_V3_WEIGHTS` | Path to the `omniparser_v3` detector weights. Weights are never in git or installed by pip. [`models/omniparser_v3/best.pt` in the repository root; `models/` is git-ignored] |
