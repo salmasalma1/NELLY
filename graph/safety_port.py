@@ -271,6 +271,19 @@ class Gate:
         self.backend = backend
         self.name = getattr(backend, "name", "backend")
         self.session_grants = {}                    # (action_type, application) -> approval_id
+        self.once_grants = {}                       # _once_key(request) -> approval_id: approved, not yet run
+
+    @staticmethod
+    def _once_key(req: dict) -> tuple:
+        """The LOGICAL action, not the request instance: task + what + where + element + text-ish params.
+        bbox_norm is dropped (it wobbles between looks); target_stable_id (the same physical control across
+        looks) wins over the per-look element id. An approval is reused only for a retry of the very same
+        action, and only until it actually runs (forget) — so 'once' still means once."""
+        params = {k: v for k, v in (req.get("parameters") or {}).items() if k != "bbox_norm"}
+        target = req.get("target_stable_id") or req.get("target_element_id")
+        return (str(req.get("task_id") or ""), (req.get("action_type") or "").lower(),
+                (req.get("application") or "").lower(), str(target or ""),
+                json.dumps(params, sort_keys=True, default=str, ensure_ascii=False))
 
     @staticmethod
     def _key(req: dict) -> tuple:
@@ -299,6 +312,14 @@ class Gate:
             return {**d, "decision": APPROVED, "approval_id": str(uuid.uuid4()), "approval_scope": "task",
                     "reason": f"{d.get('reason')} (the user allowed this whole task up front)"}
 
+        # A RETRY of an action the user already approved whose attempt did not complete (stale, occluded,
+        # window moved, ...): reuse that approval instead of asking the identical question again. Spent by
+        # forget() the moment the action actually runs, so an approval is never reused after a success.
+        earlier = self.once_grants.get(self._once_key(request))
+        if earlier:
+            return {**d, "decision": APPROVED, "approval_scope": "once", "approval_id": earlier,
+                    "reason": f"{d.get('reason')} (approved earlier in this task; the previous attempt did not complete)"}
+
         approver = _approver[0]
         if approver is None:
             return {**d, "approver": "none",
@@ -314,8 +335,14 @@ class Gate:
         scope = answer.get("scope") if answer.get("scope") in scopes else "once"
         if scope == "session":
             self.session_grants[key] = approval_id
+        else:
+            self.once_grants[self._once_key(request)] = approval_id    # a retry reuses it until it runs
         return {**d, "decision": APPROVED, "approval_id": approval_id, "approval_scope": scope,
                 "reason": f"{d.get('reason')} (user approved, {scope})"}
+
+    def forget(self, request: dict) -> None:
+        """The action ran: its 'once' approval is spent. The next identical action asks again."""
+        self.once_grants.pop(self._once_key(request), None)
 
 
 _gate = [None]
