@@ -224,6 +224,13 @@ class DesktopExecutor:
             # We may bring the app forward, but the old screenshot is no longer a safe basis
             # for input. Force a fresh observation instead of typing/clicking immediately.
             windows = self.windows.windows_of(procs)
+            # Prefer the observed window itself: activating a sibling window of the same app would pass
+            # the foreground check below while the target point stays covered by yet another window.
+            try:
+                seen_first = int(seen_hwnd)
+                windows = [seen_first] + [h for h in windows if int(h) != seen_first]
+            except (TypeError, ValueError):
+                pass
             if not any(self.windows.activate(hwnd) for hwnd in windows):
                 raise Blocked("focus_guard", f"{app} is not open or cannot be brought to the front")
             self.sleep(self.focus_settle_s)

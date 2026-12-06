@@ -68,6 +68,9 @@ def _as_llm_error(exc: Exception, base_url: str):
     if isinstance(exc, openai.APIConnectionError):
         return LLMError("connection", f"LLM: cannot reach the provider {host} (connection error)")
     if isinstance(exc, openai.APIStatusError):
+        if status == 403:
+            return LLMError("status", f"LLM: provider refused the request (HTTP 403) at {host}: key rejected, "
+                                      f"quota, or the gateway blocked it (check NELLY_LLM_API_KEY)")
         return LLMError("status", f"LLM: provider error (HTTP {status}) at {host}")
     return None
 
@@ -211,7 +214,7 @@ def chat_text(messages: list, model: str = "qwen3-vl-plus", temperature: float =
     if not available():
         raise LLMUnavailable("no API key: set NELLY_LLM_API_KEY (or the legacy DASHSCOPE_API_KEY)")
 
-    from time import perf_counter
+    from time import perf_counter, sleep
     from gateway.performance import record_duration
 
     started = perf_counter()
@@ -226,22 +229,32 @@ def chat_text(messages: list, model: str = "qwen3-vl-plus", temperature: float =
             selected_model = provider_settings()["model"] or model
         extra = {"max_tokens": llm_max_tokens()} if llm_max_tokens() else {}
         chosen_effort = reasoning_effort(effort)
-        try:
+        retried_403 = False
+        while True:
             try:
-                resp = client.chat.completions.create(
-                    model=selected_model, temperature=temperature, messages=messages,
-                    **extra, **({"reasoning_effort": chosen_effort} if chosen_effort else {}))
-            except openai.BadRequestError:
-                if not chosen_effort:
+                try:
+                    resp = client.chat.completions.create(
+                        model=selected_model, temperature=temperature, messages=messages,
+                        **extra, **({"reasoning_effort": chosen_effort} if chosen_effort else {}))
+                except openai.BadRequestError:
+                    if not chosen_effort:
+                        raise
+                    chosen_effort = None                     # this model/provider refuses the setting: ask without it
+                    resp = client.chat.completions.create(model=selected_model, temperature=temperature,
+                                                          messages=messages, **extra)
+            except Exception as e:                           # noqa: BLE001
+                err = _as_llm_error(e, base_url)
+                if err is None:
                     raise
-                chosen_effort = None                         # this model/provider refuses the setting: ask without it
-                resp = client.chat.completions.create(model=selected_model, temperature=temperature,
-                                                      messages=messages, **extra)
-        except Exception as e:                               # noqa: BLE001
-            err = _as_llm_error(e, base_url)
-            if err is None:
-                raise
-            raise err from None                              # provider text may echo a secret
+                # Some OpenAI-compatible gateways answer 403 for a moment (routing / quota blip) while the
+                # key itself is fine: one short retry, then report honestly. The SDK never retries a 403,
+                # and one transient 403 must not kill the whole task.
+                if getattr(e, "status_code", None) == 403 and not retried_403:
+                    retried_403 = True
+                    sleep(2.0)
+                    continue
+                raise err from None                          # provider text may echo a secret
+            break
         return (resp.choices[0].message.content or "").strip()
     except Exception as exc:
         outcome = "error"
