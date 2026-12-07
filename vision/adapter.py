@@ -304,6 +304,32 @@ def rerank(ctx: dict, goal_text: str, limit: Optional[int] = None) -> dict:
     if not isinstance(ctx, dict):
         return ctx
     els = [e for e in (ctx.get("all_elements") or ctx.get("elements") or []) if isinstance(e, dict)]
+    # Elements outside the observed window (taskbar, other apps) can never be clicked: the target guard
+    # refuses them (target_outside_window). Hide them from the model so it does not pick them; when the
+    # window or the screen frame is unknown, keep everything (there is nothing to compare against).
+    win = ctx.get("window") if isinstance(ctx.get("window"), dict) else {}
+    screen = ctx.get("screen") if isinstance(ctx.get("screen"), dict) else {}
+    bounds = win.get("bounds")
+    try:
+        if isinstance(bounds, (list, tuple)) and len(bounds) == 4 and screen.get("w") and screen.get("h"):
+            wl, wt, wr, wb = (float(v) for v in bounds)
+            sw, sh = float(screen["w"]), float(screen["h"])
+            sx, sy = float(screen.get("left", 0) or 0), float(screen.get("top", 0) or 0)
+            if wr > wl and wb > wt and sw > 0 and sh > 0:
+                inside = []
+                for e in els:
+                    box = e.get("bbox_norm")
+                    if not isinstance(box, (list, tuple)) or len(box) != 4:
+                        inside.append(e)                       # no box: the guard will decide later
+                        continue
+                    x1, y1, x2, y2 = (float(v) for v in box)
+                    cx, cy = sx + (x1 + x2) * 0.5 * sw, sy + (y1 + y2) * 0.5 * sh
+                    if wl <= cx < wr and wt <= cy < wb:
+                        inside.append(e)
+                if inside:                                     # an empty list would blind the model: keep the full one
+                    els = inside
+    except (TypeError, ValueError, OverflowError):
+        pass
     words = target_words(goal_text) | {t for t in tokens(goal_text)}
     ranked = sorted(enumerate(els), key=lambda p: (-len(words & tokens(p[1].get("text"))),
                                                    not usable_for(p[1], goal_text),

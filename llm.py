@@ -68,6 +68,9 @@ def _as_llm_error(exc: Exception, base_url: str):
     if isinstance(exc, openai.APIConnectionError):
         return LLMError("connection", f"LLM: cannot reach the provider {host} (connection error)")
     if isinstance(exc, openai.APIStatusError):
+        if status == 403:
+            return LLMError("status", f"LLM: provider refused the request (HTTP 403) at {host}: key rejected, "
+                                      f"quota, or the gateway blocked it (check NELLY_LLM_API_KEY)")
         return LLMError("status", f"LLM: provider error (HTTP {status}) at {host}")
     return None
 
@@ -127,8 +130,21 @@ def loads_lenient(text: str):
     try:
         return json.loads(text)
     except ValueError:
-        fixed = _KEEP_ESCAPE.sub(lambda m: m.group(1) or "\\\\", text)
-        return json.loads(fixed)
+        pass
+    fixed = _KEEP_ESCAPE.sub(lambda m: m.group(1) or "\\\\", text)
+    for candidate in (text, fixed):
+        # strict=False: a raw tab / line break inside a string (models put them in long texts) is accepted
+        try:
+            return json.loads(candidate, strict=False)
+        except ValueError:
+            pass
+        # one complete JSON value followed by extra words ("[...] Hope this helps") -> the value
+        try:
+            value, _end = json.JSONDecoder(strict=False).raw_decode(candidate.lstrip())
+            return value
+        except ValueError:
+            pass
+    return json.loads(fixed)                                 # raises ValueError as before
 
 
 def _json_span(text: str) -> str:
@@ -179,12 +195,14 @@ def chat_json(system: str, user: str, model: str = "qwen3-vl-plus", temperature:
             return loads_lenient(_json_span(text))
         except Exception as e:                               # noqa: BLE001
             if attempt == 2:
-                raise ValueError(f"unparseable model answer (after one re-ask): {text[:400]}") from e
+                raise ValueError(f"unparseable model answer (after one re-ask; {type(e).__name__}: "
+                                 f"{str(e)[:120]}): {text[:400]!r}") from e
         # ONE re-ask: a cut or badly quoted answer is usually fixed by asking again for plain JSON.
         messages = messages + [
             {"role": "assistant", "content": text[:2000]},
             {"role": "user", "content": "That was not valid JSON (it may have been cut off or had quotes inside a "
-                                        "string). Answer again with ONLY one complete JSON object, a very short "
+                                        "string). Answer again with ONLY one complete JSON value (the object or array "
+                                        "that was asked for), a very short "
                                         "\"why\" with no double quotes inside it, and Windows paths with doubled "
                                         "backslashes."}]
         text = chat_text(messages, model=model, temperature=temperature, **kw)
@@ -196,7 +214,7 @@ def chat_text(messages: list, model: str = "qwen3-vl-plus", temperature: float =
     if not available():
         raise LLMUnavailable("no API key: set NELLY_LLM_API_KEY (or the legacy DASHSCOPE_API_KEY)")
 
-    from time import perf_counter
+    from time import perf_counter, sleep
     from gateway.performance import record_duration
 
     started = perf_counter()
@@ -211,22 +229,32 @@ def chat_text(messages: list, model: str = "qwen3-vl-plus", temperature: float =
             selected_model = provider_settings()["model"] or model
         extra = {"max_tokens": llm_max_tokens()} if llm_max_tokens() else {}
         chosen_effort = reasoning_effort(effort)
-        try:
+        retried_403 = False
+        while True:
             try:
-                resp = client.chat.completions.create(
-                    model=selected_model, temperature=temperature, messages=messages,
-                    **extra, **({"reasoning_effort": chosen_effort} if chosen_effort else {}))
-            except openai.BadRequestError:
-                if not chosen_effort:
+                try:
+                    resp = client.chat.completions.create(
+                        model=selected_model, temperature=temperature, messages=messages,
+                        **extra, **({"reasoning_effort": chosen_effort} if chosen_effort else {}))
+                except openai.BadRequestError:
+                    if not chosen_effort:
+                        raise
+                    chosen_effort = None                     # this model/provider refuses the setting: ask without it
+                    resp = client.chat.completions.create(model=selected_model, temperature=temperature,
+                                                          messages=messages, **extra)
+            except Exception as e:                           # noqa: BLE001
+                err = _as_llm_error(e, base_url)
+                if err is None:
                     raise
-                chosen_effort = None                         # this model/provider refuses the setting: ask without it
-                resp = client.chat.completions.create(model=selected_model, temperature=temperature,
-                                                      messages=messages, **extra)
-        except Exception as e:                               # noqa: BLE001
-            err = _as_llm_error(e, base_url)
-            if err is None:
-                raise
-            raise err from None                              # provider text may echo a secret
+                # Some OpenAI-compatible gateways answer 403 for a moment (routing / quota blip) while the
+                # key itself is fine: one short retry, then report honestly. The SDK never retries a 403,
+                # and one transient 403 must not kill the whole task.
+                if getattr(e, "status_code", None) == 403 and not retried_403:
+                    retried_403 = True
+                    sleep(2.0)
+                    continue
+                raise err from None                          # provider text may echo a secret
+            break
         return (resp.choices[0].message.content or "").strip()
     except Exception as exc:
         outcome = "error"

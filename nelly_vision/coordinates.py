@@ -229,6 +229,20 @@ def window_root_at(x: int, y: int) -> int:
     return int(root)
 
 
+def _window_brief(hwnd: int) -> str:
+    """' [notepad.exe pid=123 class=Notepad title=...]' for a refusal message; '' when it cannot be read.
+    The name of whatever covers the target is the one fact needed to diagnose an occluded click."""
+    try:
+        import psutil
+        import win32gui
+        import win32process
+        pid = win32process.GetWindowThreadProcessId(int(hwnd))[1]
+        return (f" [{psutil.Process(pid).name()} pid={pid} class={win32gui.GetClassName(int(hwnd))!r} "
+                f"title={win32gui.GetWindowText(int(hwnd))!r}]")
+    except Exception:                                               # noqa: BLE001
+        return ""
+
+
 def _same_root_owner(actual_hwnd: int, observed_hwnd: int) -> bool:
     """Accept different HWNDs only when Windows proves they share GA_ROOTOWNER."""
     try:
@@ -354,8 +368,8 @@ class CoordinateManager:
                 raise TargetRejected("window_check_failed", f"could not verify the window at ({x}, {y}): {exc}") from None
             if actual_root != win.hwnd:
                 if not _same_root_owner(actual_root, win.hwnd):
-                    raise TargetRejected("occluded", f"target point belongs to window {actual_root}, "
-                                         f"not observed window {win.hwnd}")
+                    raise TargetRejected("occluded", f"target point belongs to window {actual_root}"
+                                         f"{_window_brief(actual_root)}, not observed window {win.hwnd}")
                 notes.append("target window shares the observed window's verified Win32 root owner")
         return ScreenPoint(x, y, monitor_index=mon.index if mon else None, element_id=element_id,
                            box_px=box, notes=notes)

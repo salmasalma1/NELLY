@@ -51,7 +51,9 @@ with sp.bind_approver(approver({"granted": True, "scope": "session"})):
     r3 = g.check(req("delete_file")); assert asked[-1]["scopes"] == ["once"]    # no session option is offered
     assert r3["approval_scope"] == "once"
     r4 = g.check(req("click", app="SomeUnknownApp")); assert asked[-1]["scopes"] == ["once"]   # outside the allowlist: always asks
-    n = len(asked); g.check(req("delete_file")); assert len(asked) == n + 1       # always-ask asks again every time
+    n = len(asked); g.check(req("delete_file")); assert len(asked) == n           # approved earlier, attempt never ran: no identical second question
+    g.forget(req("delete_file"))                                                  # it ran now: the 'once' approval is spent
+    n = len(asked); g.check(req("delete_file")); assert len(asked) == n + 1       # the next identical action asks again
 del os.environ["NELLY_POLICY_MODE"]
 with sp.bind_approver(approver({"granted": False})):
     sp.reset(); r = sp.get_safety().check(req("send_message")); assert r["decision"] == "rejected" and r["approval_id"]

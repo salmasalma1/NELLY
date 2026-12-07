@@ -116,6 +116,7 @@ def _build_request(decision: dict, app: str, task_id: str) -> dict:
         "reversible": reversible,
         "action_type": decision["action"],
         "target_element_id": element.get("id"),
+        "target_stable_id": element.get("stable_id") or None,  # same physical control across looks: Safety's retry key
         "parameters": decision["params"],
         "application": app,
         "strategy": "vision_fallback",
@@ -145,8 +146,10 @@ def _act(req: dict) -> dict:
 
 # Refusals that mean "the picture no longer matches the screen": the worker reports needs_regrounding (Verify then
 # escalates to the user) instead of failed. wrong_window: the desktop executor's focus guard (another window is in front).
+# occluded: something covers the target point at click time (often the terminal that just asked for approval);
+# bringing the app forward and looking again clears it in the common case, instead of failing the sub-goal at once.
 REGROUND_CODES = ("stale", "window_moved", "window_resized", "window_gone", "window_minimized", "off_window",
-                  "stale_target", "wrong_window")
+                  "stale_target", "wrong_window", "occluded")
 
 
 def reground_retries() -> int:
@@ -271,6 +274,11 @@ def _perform(decision: dict, app: str, task_id: str, safety, sub_result: dict, c
             # then let the loop look again, bounded by NELLY_REGROUND_RETRIES. No click is sent to the wrong window.
             _bring_app_forward(app, task_id, sub_result, ctx)
             sub_result["reground_code"] = "wrong_window"
+        else:
+            # The element lies outside the app's window (taskbar, another monitor area): look again and let the
+            # decider choose an element inside the window (bounded by NELLY_REGROUND_RETRIES), instead of
+            # stopping at once (the old behaviour: needs_regrounding with no reground_code, so no retry).
+            sub_result["reground_code"] = "off_window"
         return False, None
     req = _build_request(decision, app, task_id)
 
@@ -319,6 +327,10 @@ def _perform(decision: dict, app: str, task_id: str, safety, sub_result: dict, c
                                 else "needs_regrounding" if code in REGROUND_CODES else "failed")
         if sub_result["status"] == "needs_regrounding":
             sub_result["reground_code"] = code           # F4: the loop may look again (bounded)
+            if code == "occluded":
+                # Something covers the target point (often the terminal that just asked for approval):
+                # raise the app's own window first, then the fresh look sees whether the point is clear.
+                _bring_app_forward(app, task_id, sub_result, ctx)
         sub_result["error"] = f"execution {exec_result.get('status')}: {exec_result.get('error')}"
         return False, exec_result
 
@@ -332,11 +344,16 @@ def _perform(decision: dict, app: str, task_id: str, safety, sub_result: dict, c
                    "bbox_norm": element.get("bbox_norm"),            # The vision package: [x1, y1, x2, y2], 0..1
                    "clickable": element.get("clickable"),
                    "confidence": element.get("confidence")},
-        "decision": {"decider": decision["decider"], "why": decision["why"]},
-        "safety": {"decision": verdict["decision"], "mock": verdict.get("mock"),
-                   "approval_scope": verdict.get("approval_scope")},
-        "quality": ctx["quality"]["score"],
+                   "decision": {"decider": decision["decider"], "why": decision["why"]},
+                   "safety": {"decision": verdict["decision"], "mock": verdict.get("mock"),
+                              "approval_scope": verdict.get("approval_scope")},
+                   "quality": ctx["quality"]["score"],
     })
+    if not dry and exec_result.get("status") == "success":
+        try:
+            safety.forget(req)             # the 'once' approval is spent: an identical later action asks again
+        except Exception:                                       # noqa: BLE001
+            pass
     return True, exec_result
 
 
