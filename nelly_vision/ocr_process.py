@@ -83,6 +83,10 @@ class SubprocessOcrEngine:
                 raise ValueError(f"{name}_timeout_s must be positive")
         self.root = Path(__file__).resolve().parents[1]
         default_python = self.root / ".venv_ocr" / "Scripts" / "python.exe"
+        if not default_python.exists():
+            # No separate OCR venv: the worker never imports torch, so the agent's own
+            # interpreter is safe even when torch and paddle ship different cuDNN builds.
+            default_python = Path(sys.executable)
         self.python_executable = str(python_executable or os.getenv("NELLY_OCR_PYTHON") or default_python)
         self.device = device
         self.languages = tuple(languages)
