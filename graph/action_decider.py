@@ -32,7 +32,9 @@ Allowed actions: click, double_click, type, press, scroll, save_file, create_fol
 - click / type need "element_id" copied EXACTLY from the list. type also needs "text".
 - double_click opens the item under an element (a file, a folder, an icon): it needs "element_id". Use it
   to open a file or folder shown in a list; a single click only selects it.
-- press needs "keys": a list like ["ctrl","s"].
+- press needs "keys": a list like ["ctrl","s"]. To delete a file or folder (the step says delete, remove,
+  erase, احذف or امسح): click the item once to select it, then press ["delete"] — that moves it to the Recycle
+  Bin; Safety asks the user before the Delete key runs.
 - scroll moves the content under an element: it needs "element_id" (an element inside the area to scroll, for
   example the file list or the text area), "direction" (up, down, left or right) and optionally "amount" (wheel
   notches, 1 to 15, default 5). Use it when the target is not in the list: the list shows only the most
@@ -216,6 +218,10 @@ Allowed actions: click, double_click, type, press, scroll, focus_window, open_ap
 - press needs "keys": a list like ["ctrl","s"]. Each look at the screen is slow, so prefer a shortcut from the
   "Keyboard shortcuts" list when it reaches the goal in fewer steps (for example ctrl+l in File Explorer, then
   type the full folder path into the address bar and press enter). Never press a combination marked "Never press".
+- Deleting (the sub-goal says delete, remove, erase, احذف or امسح): click the item once to select it, then press
+  ["delete"] — that moves it to the Recycle Bin. Both can be chained in ONE look with "then":
+  [{"action": "press", "keys": ["delete"]}]. Only when the sub-goal asks exactly that: Safety asks the user
+  first, and shift+delete (permanent) is never allowed.
 - scroll moves the content under an element: it needs "element_id" (an element inside the area to scroll, for
   example the file list or the text area), "direction" (up, down, left or right) and optionally "amount" (wheel
   notches, 1 to 15, default 5). Use it when the target is not in the list: the list shows only the most
