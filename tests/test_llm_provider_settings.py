@@ -63,11 +63,13 @@ s = llm.provider_settings()
 assert s["key"] == "" and s["base_url"] == "https://new.example.test/v1" and s["model"] == "new-model",     (s["source"], bool(s["key"]))
 assert not llm.available()
 assert V.VLMVerifier().key == "" and not V.VLMVerifier().available()
-assert isinstance(V.get_verifier(), V.RuleVerifier)                 # unset + no key -> rule, never the old key
+assert isinstance(V.get_verifier(), V.ScreenVerifier)               # unset -> screen (text only), never the old key
 
 # 2) NELLY_LLM_API_KEY set: llm, verifier and understand all use the new key, URL and model
 os.environ["NELLY_LLM_API_KEY"] = NEW
+os.environ["NELLY_VERIFIER"] = "vlm"                                # the default is now the text-only screen verifier
 vlm = V.get_verifier()
+os.environ.pop("NELLY_VERIFIER")
 assert isinstance(vlm, V.VLMVerifier) and vlm.key == NEW and vlm.base_url == "https://new.example.test/v1"
 FakeClient.made.clear()
 out = vlm.verify(NODE, {"status": "completed"}, after_screenshot=shot)
@@ -88,8 +90,8 @@ s = llm.provider_settings()
 assert s["key"] == LEGACY and "dashscope" in s["base_url"] and "legacy" in s["source"], s["source"]
 os.environ["NELLY_LLM_API_KEY"] = NEW
 
-# 4) NELLY_VERIFIER: the VLM verifier runs only when "vlm", or unset with a key
-for value, cls in (("rule", V.RuleVerifier), ("vlm", V.VLMVerifier), ("", V.VLMVerifier),
+# 4) NELLY_VERIFIER: the VLM verifier runs only when "vlm"; unset -> screen (text only), even with a key
+for value, cls in (("rule", V.RuleVerifier), ("vlm", V.VLMVerifier), ("", V.ScreenVerifier),
                    ("something-else", V.RuleVerifier)):
     os.environ["NELLY_VERIFIER"] = value
     assert isinstance(V.get_verifier(), cls), (value, type(V.get_verifier()))

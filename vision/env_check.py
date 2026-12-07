@@ -78,7 +78,10 @@ def detector_warning() -> Optional[str]:
         default = DEFAULT_WEIGHTS.get(backend)
         if default and os.path.isfile(default):
             return _size_warning(default, backend)
-        shown = os.path.relpath(default, PROJECT_ROOT) if default else "its default path"
+        try:
+            shown = os.path.relpath(default, PROJECT_ROOT) if default else "its default path"
+        except ValueError:                           # Windows: default on another drive than the project
+            shown = default
         return (f"detector weights not found (detector {backend}): {var} is not set and there is no file at "
                 f"{shown}. Put best.pt there or set {var} to its full path in .env; until then {fallback}")
     if not os.path.isfile(path):
