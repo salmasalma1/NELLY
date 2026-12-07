@@ -16,7 +16,8 @@ assert "D:\\nelly\\notes.txt" in P                               # single backsl
 
 W = D.SYSTEM_LOOP
 for must in ("whatever words or language", "Arabic", "changed nothing", "do NOT repeat", "pop-up",
-             "safe direction", "ctrl+a", "truly indistinguishable", "Do only this sub-goal", "prefer a shortcut"):
+             "safe direction", "ctrl+a", "truly indistinguishable", "Do only this sub-goal", "prefer a shortcut",
+             "احذف", "Recycle Bin", "shift+delete"):
     assert must in W, must
 allowed_line = W.split("Allowed actions:")[1].split("\n")[0]
 assert "save_file" not in allowed_line and "create_folder" not in allowed_line and "focus_window" in allowed_line
