@@ -32,7 +32,8 @@ assert A.launch("paint") == (True, "exe:mspaint.exe") and started[-1] == ("popen
 assert A.launch("spotify")[0] and started[-1] == ("startfile", "spotify:")
 assert A.launch("chrome")[0] and started[-1] == ("startfile", "chrome.exe")
 n = len(started)
-ok, why = A.launch("discord")                                       # protocol not registered, no install folder
+os.environ["LOCALAPPDATA"] = os.path.join(os.sep, "no_such_dir_nelly")   # Discord may really be installed here
+ok, why = A.launch("discord")                                      # protocol not registered, no install folder
 assert not ok and "uri: FileNotFoundError" in why and len(started) == n
 assert A.launch("cmd") == (False, "'cmd' is not in the app catalog")
 

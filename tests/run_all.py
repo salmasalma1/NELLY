@@ -28,7 +28,9 @@ def main() -> int:
     counts = {"pass": 0, "skip": 0, "fail": 0}
     # the repo root on PYTHONPATH: a script under tests/ can import gateway, graph, vision ... like run.py does
     pythonpath = os.pathsep.join(p for p in (ROOT, os.environ.get("PYTHONPATH")) if p)
-    env = {**os.environ, "NELLY_DRY_RUN": "1", "PYTHONPATH": pythonpath}
+    # PYTHON_DOTENV_DISABLED: llm.py / verifier.py call load_dotenv() on import; the developer's real .env
+    # (keys, NELLY_PLAN_CHECK, NELLY_VERIFIER ...) must not leak into offline checks
+    env = {**os.environ, "NELLY_DRY_RUN": "1", "PYTHONPATH": pythonpath, "PYTHON_DOTENV_DISABLED": "1"}
     for name in sorted(f for f in os.listdir(HERE) if f.startswith("test_") and f.endswith(".py")):
         r = subprocess.run([sys.executable, os.path.join(HERE, name)], cwd=ROOT, env=env, capture_output=True, text=True)
         kind = classify(r.returncode, r.stdout)
