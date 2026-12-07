@@ -10,6 +10,7 @@ EdgeProposer     no learned weights: classical edge / contour box proposals for 
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,29 @@ from .types import Detection
 # SHA-1 of known OmniParser detector checkpoints (v2.0 icon_detect/model.pt)
 OMNIPARSER_SHA1 = {"8fd09a28deac79718e8889704611bfdcf2a7a943"}
 OMNIPARSER_MARKERS = ("som_office", "omniparser", "orca/popular")
+
+
+def torch_threads() -> int:
+    """CPU threads for the detector. NELLY_TORCH_THREADS, else the physical cores (logical / 2, at least 1).
+
+    Why it is set before every detection: loading PaddleOCR in the same process sets OMP_NUM_THREADS=1, and
+    PyTorch then runs the detector on ONE thread (measured 6.2 s -> 13.3 s per look on a 6-core CPU)."""
+    try:
+        value = int(os.getenv("NELLY_TORCH_THREADS", "0"))
+    except ValueError:
+        value = 0
+    return value if value > 0 else max(1, (os.cpu_count() or 2) // 2)
+
+
+def ensure_torch_threads(torch) -> int:
+    """Put PyTorch back to torch_threads() when something (PaddleOCR) lowered it. Returns the thread count."""
+    want = torch_threads()
+    try:
+        if torch.get_num_threads() != want:
+            torch.set_num_threads(want)
+    except Exception:                                                   # noqa: BLE001  (never stop a look)
+        pass
+    return want
 
 
 class OmniParserWeightsRefused(ValueError):
@@ -147,6 +171,8 @@ class OmniParserV3Detector:
 
     def detect(self, image: Image.Image) -> list[Detection]:
         torch = self.torch
+        if self.device.type == "cpu":
+            ensure_torch_threads(torch)
         tensor, scale, width, height = self._prepare(image)
         with torch.inference_mode():
             outputs = self.model(tensor)

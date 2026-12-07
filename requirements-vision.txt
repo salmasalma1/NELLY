@@ -6,9 +6,14 @@
 #   NELLY_OMNIPARSER_V3_WEIGHTS=<path to best.pt>
 #
 # CPU builds are the default (PyPI torch wheels for Windows are CPU builds).
-# GPU, only if you want it (not the default):
-#   pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cu128
-#   pip uninstall -y paddlepaddle && pip install paddlepaddle-gpu==3.3.1 -i https://www.paddlepaddle.org.cn/packages/stable/cu126/
+# GPU (NVIDIA, tested 5 Dec 2026 on a GTX 1660 SUPER, driver 621.40). Torch and Paddle must use the SAME CUDA (12.6)
+# and the SAME cuDNN, or Windows cannot load both in one process (WinError 127). torch 2.15.0 has no CUDA 12 wheel
+# for Windows, so the GPU set is torch 2.14.1:
+#   pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu126
+#   pip uninstall -y paddlepaddle && pip install paddlepaddle-gpu==3.3.1 -i https://www.paddlepaddle.org.cn/packages/stable/cu126/ --extra-index-url https://pypi.org/simple
+#   pip install nvidia-cudnn-cu12==9.10.2.21     # the cuDNN torch 2.14.1+cu126 ships (9.5.1 from Paddle clashes);
+#                                                # pip warns that paddlepaddle-gpu wants 9.5.1: expected, ignore it
+# Import torch BEFORE paddle (nelly_vision/ocr.py does). Measured per look: detector 13.3 s -> 0.25 s.
 
 pydantic==2.14.1
 numpy==2.3.5
