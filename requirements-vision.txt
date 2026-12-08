@@ -8,7 +8,12 @@
 # CPU builds are the default (PyPI torch wheels for Windows are CPU builds).
 # GPU, only if you want it (not the default):
 #   pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cu128
+#     Pascal cards (GTX 10xx, sm_61): newer cu128 builds have no kernel for them; use
+#     torch==2.8.0 torchvision==0.23.0 (same index; tested on a GTX 1050 Ti)
 #   pip uninstall -y paddlepaddle && pip install paddlepaddle-gpu==3.3.1 -i https://www.paddlepaddle.org.cn/packages/stable/cu126/
+#   and in .env: NELLY_OCR_BACKEND=process  NELLY_OCR_DEVICE=cuda
+#     paddle-gpu pins cuDNN 9.5, torch bundles 9.10: they cannot share one process, so OCR runs in the
+#     isolated worker (it never imports torch). In-process OCR with both GPU builds fails on import.
 
 pydantic==2.14.1
 numpy==2.3.5
