@@ -30,6 +30,8 @@ elements currently visible on screen. Choose exactly ONE action that performs th
 
 Allowed actions: click, double_click, type, press, scroll, save_file, create_folder, focus_window, open_app.
 - click / type need "element_id" copied EXACTLY from the list. type also needs "text".
+- The words of a message to send come only from the sub-goal. Never copy text from the screen (an earlier
+  message in the chat) or invent it; if the sub-goal gives no text, do not type a message.
 - double_click opens the item under an element (a file, a folder, an icon): it needs "element_id". Use it
   to open a file or folder shown in a list; a single click only selects it.
 - press needs "keys": a list like ["ctrl","s"]. To delete a file or folder (the step says delete, remove,
@@ -213,6 +215,9 @@ You see the live screen and what you already did. Choose the NEXT single action.
 Allowed actions: click, double_click, type, press, scroll, focus_window, open_app, wait, ask_user, finish.
 - click / type need "element_id" copied EXACTLY from the list. type also needs "text". type clicks into that
   element itself before typing: never spend a separate click just to focus a field.
+- The words of a message to send come only from the sub-goal. Never copy text from the screen (an earlier
+  message in the chat) or invent it; if the sub-goal gives no text or only a placeholder ("كذا", "something"),
+  use ask_user and ask what to write.
 - double_click opens the item under an element (a file, a folder, an icon): it needs "element_id". Use it
   to open a file or folder shown in a list; a single click only selects it.
 - press needs "keys": a list like ["ctrl","s"]. Each look at the screen is slow, so prefer a shortcut from the
