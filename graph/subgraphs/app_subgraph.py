@@ -256,6 +256,31 @@ def _bring_app_forward(app: str, task_id: str, sub_result: dict, ctx: dict) -> N
         pass
 
 
+def _focus_before_first_look(app: str, task_id: str, sub_result: dict) -> bool:
+    """Live runs: when another program has the focus (NELLY is usually started from a terminal or VS Code) and the
+    app is running, bring the app forward BEFORE the first look. Asking Windows which window is in front takes
+    milliseconds; finding it out from a look cost one whole look (30-65 s in every test session).
+    Best effort, through the same Safety gate and executor as any action (_bring_app_forward). If it does not work,
+    the check after the look still refocuses, as before. True when a focus was requested."""
+    if not (HAS_ADAPTER and getattr(desktop_adapter, "live_requested", lambda: False)()):
+        return False                                     # dry runs and tests: nothing is focused
+    if getattr(desktop_adapter, "__name__", "").endswith("executor_bridge"):
+        return False                                     # that executor binds every action to a look: none exists yet
+    from vision.target_guard import app_processes, _norm_proc      # noqa: PLC0415
+    procs = app_processes(app)
+    if not procs:
+        return False                                     # unknown app: no process name to compare with
+    fg = foreground_process()
+    if fg is None or _norm_proc(fg) in procs:
+        return False
+    if app_running(app) is not True:
+        return False                                     # not running: opening it is the decider's job (open_app)
+    print(f"[worker] {fg} has the focus, not {app}: focusing {app} before the first look")
+    sub_result.setdefault("prefocus", []).append(fg)
+    _bring_app_forward(app, task_id, sub_result, {})
+    return True
+
+
 def _perform(decision: dict, app: str, task_id: str, safety, sub_result: dict, ctx: dict, label: str):
     """
     SAFETY then ACT for one decided action, and record it.
@@ -441,6 +466,7 @@ def _run_loop(app, node, hints, task_id, screenshot, scenario, flag, max_actions
     history, sigs, shot = [], [], screenshot
     finds = 0                                                # looks that found no usable target (whole sub-goal)
     acted_on = None                                          # what the screen was when the last action was decided
+    _focus_before_first_look(app, task_id, sub_result)
 
     for _ in range(max_actions):
         relooks = 0
