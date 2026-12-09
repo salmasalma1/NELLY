@@ -1,0 +1,27 @@
+{
+  "name": "nelly-desktop",
+  "version": "1.0.0",
+  "description": "NELLY desktop agent: the Windows app",
+  "main": "main.js",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "electron": "concurrently -k \"npm run dev\" \"electron .\""
+  },
+  "dependencies": {
+    "@fontsource/dm-sans": "^5.1.1",
+    "framer-motion": "^12.9.4",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.5.2",
+    "concurrently": "^9.1.2",
+    "electron": "^36.3.1",
+    "eslint": "^9.27.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "vite": "^6.3.5"
+  }
+}
