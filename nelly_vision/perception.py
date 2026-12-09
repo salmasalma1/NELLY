@@ -18,8 +18,10 @@ import hashlib
 import logging
 import math
 import os
+import threading
 import time
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -42,6 +44,11 @@ log_ = logging.getLogger(__name__)
 
 LOW_OCR = 0.7            # OCR lines below this are re-read by the VLM (when it can read)
 MAX_GROUND_SHARE = 0.25  # grounding boxes bigger than this share of the window are rejected
+
+
+def parallel_vision() -> bool:
+    """NELLY_PARALLEL_VISION: unset / anything but 0, off, false, no -> OCR runs beside the detector."""
+    return os.getenv("NELLY_PARALLEL_VISION", "1").strip().lower() not in ("0", "off", "false", "no")
 
 
 @dataclass
@@ -114,6 +121,25 @@ class Perceiver:
         self.frames: OrderedDict[str, Image.Image] = OrderedDict()
         self.keep_frames = keep_frames
         self.detector_warning: str | None = None
+        self._ocr_executor: ThreadPoolExecutor | None = None
+        self._ocr_executor_lock = threading.Lock()
+
+    # ---- OCR beside the detector: ONE long-lived thread per Perceiver (never a new thread per look; the
+    # in-process Paddle engine always runs on the same thread, like UI Automation on the vision thread)
+    def _ocr_pool(self) -> ThreadPoolExecutor:
+        with self._ocr_executor_lock:
+            if self._ocr_executor is None:
+                self._ocr_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="nelly-ocr")
+            return self._ocr_executor
+
+    def _read_ocr(self, img) -> tuple:
+        """(lines, exception or None, milliseconds). Never raises: an OCR failure must not discard detector boxes."""
+        t = time.perf_counter()
+        try:
+            lines, exc = self.ocr.read(img) or [], None
+        except Exception as e:                                          # noqa: BLE001
+            lines, exc = [], e
+        return lines, exc, (time.perf_counter() - t) * 1000
 
     # ---- lazy backends (so importing the package is cheap and tests need no models)
     @property
@@ -194,6 +220,10 @@ class Perceiver:
         Injected test backends and the legacy in-process Paddle engine need no
         lifecycle action, so closing remains backwards-compatible.
         """
+        with self._ocr_executor_lock:
+            pool, self._ocr_executor = self._ocr_executor, None
+        if pool is not None:
+            pool.shutdown(wait=True)                                    # finish a running read before closing OCR
         ocr = self._ocr
         self._ocr = None
         closer = getattr(ocr, "close", None)
@@ -351,6 +381,9 @@ class Perceiver:
             # detector crash does not discard readable text, and an OCR worker failure does
             # not discard visual controls or UIA evidence.
             layers_attempted.extend(["omniparser", "ocr"])
+            # OCR starts first on its own long-lived thread and runs WHILE the detector runs here (both libraries
+            # release the GIL; measured 23.3 s -> 13.7 s per look on CPU). NELLY_PARALLEL_VISION=0: one after the other.
+            ocr_future = self._ocr_pool().submit(self._read_ocr, img) if parallel_vision() else None
             dets = []
             t = time.perf_counter()
             try:
@@ -379,15 +412,21 @@ class Perceiver:
                         warnings.append(f"Edge proposal fallback unavailable ({layer_errors['edge_proposals']})")
             timings["detect"] = (time.perf_counter() - t) * 1000
 
-            t = time.perf_counter()
-            try:
-                lines = self.ocr.read(img) or []
+            if ocr_future is not None:
+                try:
+                    lines, ocr_exc, ocr_ms = ocr_future.result()
+                except Exception as exc:                                # noqa: BLE001  (the pool itself failed)
+                    lines, ocr_exc, ocr_ms = [], exc, 0.0
+            else:
+                lines, ocr_exc, ocr_ms = self._read_ocr(img)
+            if ocr_exc is None:
                 layers_succeeded.append("ocr")
-            except Exception as exc:
-                layer_errors["ocr"] = f"{type(exc).__name__}: {str(exc)[:220]}"
+            else:
+                layer_errors["ocr"] = f"{type(ocr_exc).__name__}: {str(ocr_exc)[:220]}"
                 warnings.append(f"OCR failed; continuing with detector/UIA evidence ({layer_errors['ocr']})")
-                lines = []
-            timings["ocr"] = (time.perf_counter() - t) * 1000
+            timings["ocr"] = ocr_ms
+            if ocr_future is not None:
+                timings["detect_ocr_wall"] = (time.perf_counter() - t) * 1000     # t = detector start
 
             t = time.perf_counter()
             layers_attempted.append("evidence_fusion")
