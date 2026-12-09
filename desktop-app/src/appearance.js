@@ -19,13 +19,16 @@ export const ACCENTS = {
 };
 
 /* Workspace backgrounds. "custom" is a picture the user picks. */
+/* The al-Andalus print collection (public/images/prints) plus a plain glow
+   and the user's own picture. `print` = a drawn print, shown as an image. */
 export const BACKGROUNDS = {
-  none:   { label: 'None' },
-  ember:  { label: 'Ember' },
-  dusk:   { label: 'Dusk' },
-  grid:   { label: 'Dot grid' },
-  flower: { label: 'Binary flower' },
-  custom: { label: 'Your image' },
+  none:      { label: 'None' },
+  ember:     { label: 'Ember' },
+  alhambra:  { label: 'The red fortress', print: './images/prints/alhambra.svg' },
+  arches:    { label: 'Forest of arches', print: './images/prints/arches.svg' },
+  garden:    { label: 'Garden of water', print: './images/prints/garden.svg' },
+  astrolabe: { label: 'The astrolabe', print: './images/prints/astrolabe.svg' },
+  custom:    { label: 'Your image' },
 };
 
 /* Shrink a picked image so it fits in local storage (about 0.3–0.8 MB). */

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+release/
+out/
+*.log
+.env
+.env.*
+# image sources: originals are large, reference/stock files are not ours to publish
+art/originals/
+art/reference-getty/
+art/reference-stock/

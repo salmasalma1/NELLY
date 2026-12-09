@@ -79,7 +79,7 @@ function BackgroundPicker({ background, theme }) {
   return (
     <>
       <li className="ws-li-col">
-        <div>Background<small>Shows behind the workspace. Your own picture stays on this PC.</small></div>
+        <div>Background<small>The al-Andalus prints, or your own picture. It stays on this PC.</small></div>
         <div className="ws-bgtiles" role="radiogroup" aria-label="Background">
           {Object.entries(BACKGROUNDS).map(([k, b]) => {
             if (k === 'custom' && !image) return null;
@@ -87,7 +87,7 @@ function BackgroundPicker({ background, theme }) {
               <button key={k} type="button" role="radio" aria-checked={bg.kind === k}
                 className={`ws-bgtile${bg.kind === k ? ' on' : ''}`} onClick={() => setBg((x) => ({ ...x, kind: k }))}>
                 <span className={`ws-bgtile-pv ws-pv-${k}${theme === 'light' ? ' light' : ''}`}
-                  style={k === 'custom' ? { backgroundImage: `url("${image}")` } : undefined} />
+                  style={k === 'custom' ? { backgroundImage: `url("${image}")` } : b.print ? { backgroundImage: `url("${b.print}")` } : undefined} />
                 <span>{b.label}</span>
               </button>
             );
@@ -111,7 +111,7 @@ function BackgroundPicker({ background, theme }) {
                 onChange={(e) => setBg((x) => ({ ...x, dim: Number(e.target.value) }))} />
               <span>{Math.round(bg.dim * 100)}%</span>
             </div></li>
-          {(bg.kind === 'custom' || bg.kind === 'flower') && (
+          {bg.kind === 'custom' && (
             <li><div>Blur</div>
               <Seg label="Blur" value={bg.blur ? 'on' : 'off'} options={[['off', 'Off'], ['on', 'On']]} onChange={(v) => setBg((x) => ({ ...x, blur: v === 'on' }))} /></li>
           )}

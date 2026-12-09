@@ -21,6 +21,11 @@ const DEV_URL = process.env.NELLY_DEV_URL || 'http://localhost:5173';
 /* Where the website lives. In development it is the website's own
    dev server (website/, `npm run dev`). Set NELLY_WEBSITE_URL once
    the site is deployed. */
+/* The app icon: the seal from the identity design (build/icon.png, copied
+   to public/ so Vite ships it in dist/). Windows shows it on the window and
+   in the taskbar; build/icon.ico is the one an installer would use. */
+const ICON = path.join(__dirname, isDev ? 'public' : 'dist', 'icon.png');
+
 const WEBSITE_URL = (process.env.NELLY_WEBSITE_URL || 'http://localhost:5174').replace(/\/$/, '');
 
 /* The only website pages the app may open. */
@@ -110,6 +115,7 @@ function createMainWindow() {
     frame: false,
     titleBarStyle: 'hidden',
     backgroundColor: '#100d0f',
+    icon: ICON,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -224,6 +230,8 @@ ipcMain.handle('exit-widget-mode', () => {
 // ── App Lifecycle ──
 
 app.whenReady().then(() => {
+  // groups the taskbar button under NELLY with its own icon on Windows
+  if (process.platform === 'win32') app.setAppUserModelId('com.nelly.desktop');
   createMainWindow();
   // Started by a nelly:// link while the app was closed (Windows)
   const link = findLink(process.argv);

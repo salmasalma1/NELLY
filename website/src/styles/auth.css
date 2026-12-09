@@ -1,0 +1,392 @@
+/* Sign in / sign up — moved from desktop-app/src/index.css section 35. */
+/* ═══════════════════════════════════════════════════════════════
+   35. AUTH — SPLIT SIGN-IN / SIGN-UP
+   Quiet form panel on the left, full-bleed artwork on the right.
+   Rounded here on purpose: this surface is softer than the app.
+   ═══════════════════════════════════════════════════════════════ */
+
+.auth {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  background: var(--lp-paper);
+  color: var(--lp-ink);
+  font-family: "DM Sans", system-ui, -apple-system, sans-serif;
+}
+
+.auth-form-side {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 56px 40px 22px;
+  background: var(--lp-card);
+  overflow-y: auto;
+}
+
+.auth-back {
+  position: absolute;
+  top: 22px;
+  left: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--lp-ink-3);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 0.18s ease, background 0.18s ease;
+}
+
+.auth-back:hover {
+  color: var(--lp-ink);
+  background: var(--lp-paper-2);
+}
+
+.auth-panel {
+  width: 100%;
+  max-width: 300px;
+  margin: auto;
+  text-align: center;
+}
+
+.auth-logo {
+  display: block;
+  margin: 0 auto 44px;
+  color: var(--lp-ink);
+}
+
+.auth-title {
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: -1px;
+  line-height: 1.15;
+  color: var(--lp-ink);
+  margin-bottom: 8px;
+}
+
+.auth-sub {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--lp-ink-2);
+  margin-bottom: 26px;
+}
+
+/* ── OAuth row ── */
+.auth-oauth {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+  margin-bottom: 18px;
+}
+
+.auth-oauth-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--lp-line-2);
+  border-radius: 9px;
+  background: var(--lp-card);
+  color: var(--lp-ink);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.auth-oauth-btn:hover {
+  border-color: var(--lp-ink-3);
+  background: var(--lp-paper-2);
+}
+
+.auth-oauth-btn svg { flex-shrink: 0; }
+
+/* ── Divider ── */
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+  color: var(--lp-ink-3);
+  font-size: 11.5px;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--lp-line);
+}
+
+/* ── Form ── */
+.auth-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--lp-line-2);
+  border-radius: 9px;
+  background: var(--lp-paper);
+  color: var(--lp-ink);
+  font-family: inherit;
+  font-size: 13px;
+  transition: border-color 0.18s ease;
+}
+
+.auth-input::placeholder { color: var(--lp-ink-3); }
+
+.auth-input:focus {
+  outline: none;
+  border-color: var(--lp-ink);
+}
+
+.auth-error {
+  margin-top: 9px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--lp-accent);
+  text-align: left;
+}
+
+.auth-submit {
+  width: 100%;
+  height: 40px;
+  margin-top: 12px;
+  border: none;
+  border-radius: 999px;
+  background: var(--lp-ink);
+  color: var(--lp-paper);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.auth-submit:hover:not(:disabled) { transform: translateY(-1px); }
+.auth-submit:disabled { opacity: 0.65; cursor: not-allowed; }
+
+.auth-spin { animation: lp-spin 0.7s linear infinite; }
+
+.auth-switch {
+  margin-top: 20px;
+  font-size: 12px;
+  color: var(--lp-ink-2);
+}
+
+.auth-switch button {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--lp-ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.auth-switch button:hover { color: var(--lp-accent); }
+
+/* ── Footer ── */
+.auth-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--lp-ink-3);
+}
+
+.auth-foot a {
+  color: var(--lp-ink-3);
+  text-decoration: none;
+}
+
+.auth-foot a:hover { color: var(--lp-ink); }
+
+/* ── Artwork ── */
+.auth-art {
+  position: relative;
+  margin: 0;
+  overflow: hidden;
+  background: #2a0f18;
+}
+
+.auth-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  animation: auth-art-in 0.4s ease;
+}
+
+.auth-art .auth-art-seal { inset: auto 22px 22px auto; width: 36px; height: 36px; animation: none; }
+
+.auth-art figcaption {
+  position: absolute; left: 22px; right: 76px; bottom: 26px;
+  font: 11.5px/1.4 var(--lp-mono); letter-spacing: 0.04em;
+  color: rgba(239, 228, 209, 0.8); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+}
+
+@keyframes auth-art-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .auth-art img { animation: none; } }
+
+/* the sign-up artwork is light glyphs on black and keeps its own ground */
+
+.auth-back:focus-visible,
+.auth-oauth-btn:focus-visible,
+.auth-input:focus-visible,
+.auth-submit:focus-visible,
+.auth-switch button:focus-visible {
+  outline: 2px solid var(--lp-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .auth { grid-template-columns: minmax(0, 1fr); }
+  .auth-art { display: none; }
+}
+
+/* ── Mission control: chat panel beside the live desktop ── */
+.mc-panel--chat { display: flex; flex-direction: column; }
+
+.mc-chat {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.mc-chat-list {
+  flex: 1;
+  min-height: 190px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--lp-line-2) transparent;
+}
+
+.mc-chat-list::-webkit-scrollbar { width: 4px; }
+.mc-chat-list::-webkit-scrollbar-thumb { background: var(--lp-line-2); }
+
+.mc-chat-empty {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  text-align: center;
+  color: var(--lp-ink-3);
+}
+
+.mc-chat-empty span { font-size: 12.5px; color: var(--lp-ink-2); }
+.mc-chat-empty small { font-size: 11px; max-width: 26ch; line-height: 1.5; }
+
+.mc-chat-msg { display: flex; flex-direction: column; gap: 4px; }
+
+.mc-chat-who {
+  font-family: var(--lp-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--lp-ink-3);
+}
+
+.mc-chat-msg.user .mc-chat-who { color: var(--lp-accent); }
+
+.mc-chat-msg p {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--lp-ink);
+}
+
+.mc-chat-msg.user p {
+  padding: 8px 11px;
+  background: var(--lp-paper-2);
+  border-left: 2px solid var(--lp-accent);
+}
+
+.mc-chat-run {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border: 1px solid var(--lp-line-2);
+  font-family: var(--lp-mono);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--lp-ink-2);
+}
+
+.mc-chat-run.awaiting-approval { border-color: var(--lp-accent); color: var(--lp-accent); }
+.mc-chat-run.done { border-color: rgba(31, 122, 77, 0.4); color: var(--lp-ok); }
+
+.mc-chat-input-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 10px;
+  border-top: 1px solid var(--lp-line);
+}
+
+.mc-chat-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--lp-line-2);
+  background: var(--lp-paper);
+  color: var(--lp-ink);
+  font-family: inherit;
+  font-size: 12.5px;
+}
+
+.mc-chat-input::placeholder { color: var(--lp-ink-3); }
+.mc-chat-input:focus { outline: none; border-color: var(--lp-accent); }
+
+.mc-chat-send {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--lp-ink);
+  background: var(--lp-ink);
+  color: var(--lp-paper);
+  cursor: pointer;
+}
+
+.mc-chat-send:disabled { opacity: 0.35; cursor: not-allowed; }
+
+
+/* text fields show focus on their own edge, not the global ring */
+.auth-input:focus,
+.auth-input:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--lp-accent-soft);
+}
+
+/* dithered prints (PNG at their native grid): keep the pixels crisp */
+.auth-art img[src$=".png"] { image-rendering: pixelated; }

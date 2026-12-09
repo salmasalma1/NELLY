@@ -195,11 +195,16 @@
 :root[data-theme="dark"] .auth-app-paste button { color: #1a0710 !important; }
 .auth-app-paste button:disabled { opacity: 0.4; cursor: not-allowed; }
 .auth-app-foot { position: absolute; bottom: 14px; left: 0; right: 0; margin: 0; padding: 0 16px; text-align: center; font-size: 11px; color: var(--h-ink-3); }
-.auth-app-art { position: relative; overflow: hidden; background: #0d0a0c; }
-.auth-app-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; animation: auth-art-in 0.4s ease; }
+.auth-app-art { position: relative; margin: 0; overflow: hidden; background: #2a0f18; }
+.auth-app-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: auth-art-in 0.4s ease; }
+.auth-app-art .auth-app-seal { inset: auto 20px 20px auto; width: 34px; height: 34px; animation: none; }
+.auth-app-art figcaption { position: absolute; left: 20px; bottom: 24px; right: 70px; font: 11px/1.4 var(--h-mono); letter-spacing: 0.04em; color: rgba(239, 228, 209, 0.75); text-shadow: 0 1px 6px rgba(0,0,0,0.6); }
 @keyframes auth-art-in { from { opacity: 0; } }
 @media (max-width: 860px) {
   .auth-app { grid-template-columns: 1fr; }
   .auth-app-art { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .auth-app-art img { animation: none; } }
+
+/* dithered prints (PNG at their native grid): keep the pixels crisp */
+.auth-app-art img[src$=".png"] { image-rendering: pixelated; }

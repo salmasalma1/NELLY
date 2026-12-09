@@ -345,10 +345,7 @@
 .ws > .ws-top, .ws > .ws-body, .ws > .ws-statusbar { position: relative; z-index: 1; }
 .ws-bg { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
 .ws-bg-img { position: absolute; inset: 0; background-size: cover; background-position: center; }
-.ws-bg-img.blur, .ws-bg-video.blur { filter: blur(18px); inset: -40px; }
-.ws-bg-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.55; mix-blend-mode: screen; }
-.ws-bg-video.blur { width: calc(100% + 80px); height: calc(100% + 80px); }
-:root:not([data-theme="dark"]) .ws-bg-video { filter: invert(1) grayscale(1) contrast(1.3); mix-blend-mode: multiply; opacity: 0.35; }
+.ws-bg-img.blur { filter: blur(18px); inset: -40px; }
 .ws-bg-fill { position: absolute; inset: 0; }
 .ws-bg-ember {
   background:
@@ -356,20 +353,13 @@
     radial-gradient(55% 50% at 8% 100%, color-mix(in srgb, var(--acc) 22%, transparent), transparent 70%),
     var(--h-bg);
 }
-.ws-bg-dusk {
-  background:
-    radial-gradient(70% 60% at 50% 115%, rgba(255, 120, 80, 0.22), transparent 70%),
-    radial-gradient(60% 60% at 15% 0%, color-mix(in srgb, var(--acc) 26%, transparent), transparent 70%),
-    radial-gradient(50% 50% at 95% 30%, rgba(110, 70, 200, 0.2), transparent 70%),
-    var(--h-bg);
-}
-.ws-bg-grid {
-  background:
-    radial-gradient(color-mix(in srgb, var(--h-ink) 16%, transparent) 1px, transparent 1.2px) 0 0 / 18px 18px,
-    radial-gradient(70% 60% at 50% 40%, color-mix(in srgb, var(--acc) 14%, transparent), transparent 75%),
-    var(--h-bg);
-}
 .ws-bg-dim { position: absolute; inset: 0; background: var(--h-dim); }
+.ws-bg-img.ws-bg-print {
+  left: auto; width: min(calc(100% - 120px), 75vh);
+  background-size: cover; background-position: center;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 45%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 45%);
+}
 
 /* panels turn glassy over a background */
 .ws.has-bg { background: var(--h-bg); }
@@ -387,12 +377,6 @@
 .ws-bgtile > span:last-child { padding: 0 3px 2px; }
 .ws-bgtile-pv { display: grid; place-items: center; height: 54px; border-radius: 5px; background: var(--h-bg) center / cover; border: 1px solid var(--h-line); color: var(--h-ink-3); overflow: hidden; }
 .ws-pv-ember { background: radial-gradient(70% 70% at 80% 10%, color-mix(in srgb, var(--acc) 45%, transparent), transparent 70%), radial-gradient(60% 60% at 10% 100%, color-mix(in srgb, var(--acc) 30%, transparent), transparent 70%), var(--h-bg); }
-.ws-pv-dusk { background: radial-gradient(80% 70% at 50% 120%, rgba(255, 120, 80, 0.4), transparent 70%), radial-gradient(70% 70% at 10% 0%, color-mix(in srgb, var(--acc) 40%, transparent), transparent 70%), radial-gradient(60% 60% at 95% 30%, rgba(110, 70, 200, 0.35), transparent 70%), var(--h-bg); }
-.ws-pv-grid { background: radial-gradient(color-mix(in srgb, var(--h-ink) 30%, transparent) 1px, transparent 1.2px) 0 0 / 8px 8px, var(--h-bg); }
-.ws-pv-flower { background: #000 ; position: relative; }
-.ws-pv-flower::after { content: "1 0 1 1 0\A 0 1 0 1\A 1 1 0"; white-space: pre; font-family: var(--h-mono); font-size: 9px; line-height: 1.2; color: #fff; opacity: 0.75; }
-.ws-pv-flower.light { background: #fff; }
-.ws-pv-flower.light::after { color: #000; }
 .ws-bgtile.add .ws-bgtile-pv { border-style: dashed; }
 .ws-warn-msg { margin: 0; font-size: 11.5px; color: var(--h-warn); }
 .ws-btn-quiet { align-self: flex-start; border-color: transparent; color: var(--h-ink-3); }

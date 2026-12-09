@@ -1,0 +1,51 @@
+/* ═══════════════════════════════════════════════════════════
+   NELLY brand tokens — shared by the website and the desktop app.
+   Light is the default; <html data-theme="dark"> flips it.
+   ═══════════════════════════════════════════════════════════ */
+
+:root {
+  /* Night prints: bone paper, ink, maroon (see the identity canvas) */
+  --lp-paper: #f3ece0;
+  --lp-paper-2: #eae0cf;
+  --lp-card: #faf6ef;
+  --lp-ink: #1c0f14;
+  --lp-ink-2: #5a454b;
+  --lp-ink-3: #6b565c;          /* 5.6:1 on paper */
+  --lp-line: rgba(28, 15, 20, 0.14);
+  --lp-line-2: rgba(28, 15, 20, 0.3);
+  --lp-accent: #8f1d42;
+  --lp-accent-soft: rgba(143, 29, 66, 0.09);
+  --lp-bone: #efe4d1;
+  --lp-night: #170b0f;
+  --lp-ember: #c8405c;
+  --lp-ok: #1f7a4d;
+  --lp-mic: #cd6b66;
+
+  --lp-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --lp-mono: "JetBrains Mono", "Courier New", monospace;
+  --lp-pixel: "Silkscreen", "JetBrains Mono", monospace;
+
+  --app-r-lg: 16px;
+  --app-r: 11px;
+  --app-r-sm: 8px;
+  --app-shadow: 0 1px 2px rgba(20, 18, 15, 0.04), 0 8px 24px rgba(20, 18, 15, 0.06);
+  --app-shadow-lift: 0 2px 6px rgba(20, 18, 15, 0.06), 0 16px 40px rgba(20, 18, 15, 0.10);
+}
+
+:root[data-theme="dark"] {
+  --lp-paper: #170f14;
+  --lp-paper-2: #1e1419;
+  --lp-card: #22171d;
+  --lp-ink: #ede4e8;
+  --lp-ink-2: #b9a8ae;
+  --lp-ink-3: #9d8b91;          /* 5.6:1 on ground */
+  --lp-line: rgba(237, 228, 232, 0.11);
+  --lp-line-2: rgba(237, 228, 232, 0.24);
+  --lp-accent: #d9577f;
+  --lp-accent-soft: rgba(217, 87, 127, 0.14);
+  --lp-ok: #4dd68c;
+  --lp-mic: #d4736d;
+
+  --app-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --app-shadow-lift: 0 2px 8px rgba(0, 0, 0, 0.5), 0 18px 44px rgba(0, 0, 0, 0.45);
+}

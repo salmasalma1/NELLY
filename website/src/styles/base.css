@@ -1,0 +1,66 @@
+/* Site-wide reset and accessibility. Colours come from brand/tokens.css. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  background: var(--lp-paper);
+  color: var(--lp-ink);
+  font-family: var(--lp-sans);
+  min-height: 100vh;
+}
+
+img, video, canvas, svg { display: block; max-width: 100%; }
+
+a { color: var(--lp-accent); text-decoration: none; }
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: inherit;
+}
+
+input, textarea, select {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  outline: none;
+}
+
+::selection { background: var(--lp-accent-soft); }
+
+h1, h2, h3 { font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
+
+.skip-link {
+  position: absolute;
+  top: -100%;
+  left: 16px;
+  z-index: 10000;
+  padding: 12px 24px;
+  background: var(--lp-accent);
+  color: #fff;
+  font-weight: 600;
+  border-radius: var(--app-r-sm);
+}
+.skip-link:focus { top: 8px; }
+
+:focus-visible {
+  outline: 2.5px solid var(--lp-accent);
+  outline-offset: 3px;
+}

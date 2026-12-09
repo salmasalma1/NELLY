@@ -17,7 +17,7 @@ const COPY = {
     submit: 'Sign in with email',
     switchText: "Don't have an account?",
     switchCta: 'Sign up',
-    art: './images/signin.jpg',
+    art: './images/auth/signin.png',
   },
   signup: {
     title: 'Create your account',
@@ -25,7 +25,7 @@ const COPY = {
     submit: 'Continue with email',
     switchText: 'Already have an account?',
     switchCta: 'Sign in',
-    art: './images/signup.jpg',
+    art: './images/auth/signup.png',
   },
 };
 
@@ -166,9 +166,10 @@ function SignInScreen({ onSignedIn }) {
         <p className="auth-app-foot">Placeholder sign-in: no server yet, any email works and stays on this PC.</p>
       </div>
 
-      <div className="auth-app-art" aria-hidden="true">
+      <figure className="auth-app-art" aria-hidden="true">
         <img key={mode} src={copy.art} alt="" />
-      </div>
+        <img className="auth-app-seal" src="./images/prints/seal.svg" alt="" />
+      </figure>
     </div>
   );
 }
