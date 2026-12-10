@@ -22,3 +22,10 @@ The drawn night prints in `public/images/prints/` are NELLY's own artwork.
 `reference-getty/` holds Getty Images previews used only as mood reference.
 They are licensed images: do not put them in the app or the website. That folder is ignored by git.
 
+
+## Sign-in and sign-up pictures (`public/images/auth/`, printed in NELLY's four inks)
+
+| Screen | Work | Note |
+|---|---|---|
+| Sign in | A court scene in the Alhambra, 19th-century coloured print | Public domain work. The source file came from a stock-photo preview (`art/reference-stock/auth-signin-source.jpg`): swap in a museum or library scan before release. |
+| Sign up | Iskandar and Qaydafa, queen of al-Andalus, Persian miniature | Public domain work. The source file came from a stock-photo preview (`art/reference-stock/auth-signup-source.webp`): swap in a museum or library scan before release. |

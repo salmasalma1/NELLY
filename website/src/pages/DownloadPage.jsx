@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { useReducedMotion } from "framer-motion";
 import { Download, MessageSquare, LogIn, ShieldCheck } from "lucide-react";
 import SiteHeader from "../components/SiteHeader";
@@ -12,9 +12,17 @@ const STEPS = [
   { icon: ShieldCheck, title: "Approve what matters", text: "Sending, deleting, uploading or changing settings always waits for your OK." },
 ];
 
-function DownloadPage({ theme, onToggleTheme, session }) {
+function DownloadPage({ theme, onToggleTheme, session, showDemo }) {
   const ready = Boolean(RELEASE.windowsUrl);
   const reduced = useReducedMotion();
+  const demoRef = useRef(null);
+
+  // Arriving from "See it work" on the landing page: bring the demo into view.
+  useEffect(() => {
+    if (!showDemo) return undefined;
+    const id = setTimeout(() => demoRef.current?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" }), 120);
+    return () => clearTimeout(id);
+  }, [showDemo, reduced]);
   const meta = [RELEASE.version && `Version ${RELEASE.version}`, RELEASE.date, RELEASE.sizeLabel].filter(Boolean).join(" · ");
 
   return (
@@ -54,7 +62,7 @@ function DownloadPage({ theme, onToggleTheme, session }) {
             )}
           </div>
 
-          <div className="dl-visual">
+          <div className="dl-visual" id="demo" ref={demoRef}>
             <div style={{ width: "100%", display: "flex", justifyContent: "center" }}>
               <AgentDemo reduced={reduced} />
             </div>

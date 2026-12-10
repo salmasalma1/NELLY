@@ -90,9 +90,6 @@
 .nx-nav-menu { display: none; }
 .nx-nav-link:focus-visible, .nx-nav-cta:focus-visible, .nx-nav-icon:focus-visible, .nx-nav-brand:focus-visible { outline: 2px solid var(--lp-accent); outline-offset: 3px; }
 
-/* the hero sits under the taller header */
-.lp-ed-art { top: 108px; }
-.lp-ed-headline { top: 150px; }
 .lp-mobile-menu { top: 64px; }
 
 /* images are dithered at their native grid: keep the pixels crisp */
@@ -114,9 +111,6 @@
   .nx-nav-word { display: none; }
 }
 
-/* the hero fills exactly one screen inside the smooth-scroll wrapper */
-.nx-scroll .lp-hero--paged { height: 100vh; min-height: 620px; }
-
 /* ═══ Page frame (Hermes-style) ═══
    A fixed 5px border in the brand accent around the whole window, on every
    page, with a small mark in the top-right corner. Clicks pass through it.
@@ -133,4 +127,185 @@
 }
 .nx-foot-credit { flex-basis: 100%; order: 3; font-size: 12px; color: var(--lp-ink-3); }
 .nx-foot-credit a { color: var(--lp-ink-2); text-decoration: underline; text-underline-offset: 2px; }
+/* dark mode: the bright pink accent shouts on night; a deep maroon frame sits quieter */
+:root[data-theme="dark"] .nx-frame { border-color: #7a1a2e; box-shadow: inset 0 0 24px rgba(122, 26, 46, 0.22); }
+:root[data-theme="dark"] .nx-frame::after { background: #7a1a2e; }
 @media (max-width: 767px) { .nx-frame { display: none; } }
+
+/* ═══ Hero, Hermes-style ═══
+   Always night. A maroon glow from the top, the figure as moving art
+   behind the words, the words centred, and the app's real screen rising
+   out of the bottom into the page. */
+.hx {
+  position: relative; overflow: hidden; isolation: isolate;
+  display: flex; flex-direction: column; align-items: center;
+  padding: 150px max(4vw, 20px) 0;
+  background:
+    radial-gradient(60% 55% at 50% 0%, rgba(143, 29, 66, 0.55), transparent 70%),
+    radial-gradient(40% 45% at 78% 38%, rgba(200, 64, 92, 0.18), transparent 70%),
+    linear-gradient(180deg, #2a0f18 0%, #170b0f 62%);
+  color: #efe4d1;
+}
+/* the page colour rises behind the lower half of the app window */
+.hx::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 26%;
+  background: var(--lp-paper); z-index: -1;
+}
+
+/* the art */
+.hx-art {
+  position: absolute; z-index: -1; pointer-events: none;
+  top: 70px; left: 50%; width: min(78vh, 820px); aspect-ratio: 972 / 1000;
+  transform: translateX(-4%);
+  -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent 92%);
+  mask-image: linear-gradient(180deg, #000 55%, transparent 92%);
+}
+/* the figure is an animated WebP (the GIF, recoloured in NELLY's inks) */
+.hx-fig { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.hx-art > .hx-fig:first-child { opacity: 0.66; animation: hx-breathe 9s ease-in-out infinite; }
+.hx-scan {
+  position: absolute; left: 0; right: 0; height: 18%; top: -20%;
+  background: linear-gradient(180deg, transparent, rgba(239, 228, 209, 0.07), transparent);
+  animation: hx-scan 6s linear infinite;
+}
+@keyframes hx-breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+@keyframes hx-scan { to { top: 105%; } }
+
+/* the words */
+.hx-copy {
+  position: relative; display: flex; flex-direction: column; align-items: center; text-align: center;
+  max-width: 820px;
+}
+/* a soft dark pool so the words read over the art */
+.hx-copy::before {
+  content: ""; position: absolute; inset: -40px -80px; z-index: -1;
+  background: radial-gradient(closest-side, rgba(23, 11, 15, 0.78), transparent);
+}
+.hx-title {
+  margin: 0; color: #f6ecd8; text-transform: uppercase;
+  font-family: "Big Shoulders Display", "DM Sans", sans-serif; font-weight: 300;
+  font-size: clamp(64px, 9.2vw, 148px); line-height: 0.9; letter-spacing: -0.005em;
+}
+.hx-lede {
+  margin: 26px 0 0; max-width: 34em;
+  font: 500 16px/1.6 var(--lp-sans); color: rgba(239, 228, 209, 0.86);
+}
+.hx-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px; margin-top: 30px; }
+.hx-ghost {
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  padding: 13px 20px; border-radius: 6px; background: transparent;
+  border: 1px solid rgba(239, 228, 209, 0.38); color: #efe4d1; font: 600 15px/1 var(--lp-sans);
+  transition: background-color .2s ease, border-color .2s ease;
+}
+.hx-ghost:hover { background: rgba(239, 228, 209, 0.08); border-color: rgba(239, 228, 209, 0.6); }
+.hx-ghost:focus-visible { outline: 2px solid #c8405c; outline-offset: 3px; }
+:root[data-theme="light"] .hx-ghost { color: var(--lp-ink); border-color: rgba(28, 15, 20, 0.28); }
+:root[data-theme="light"] .hx-ghost:hover { background: rgba(143, 29, 66, 0.06); border-color: var(--lp-accent); }
+:root[lang="ar"] .hx-ghost { font-family: "IBM Plex Sans Arabic", var(--lp-sans); }
+.hx-cta {
+  border: 0; cursor: pointer; padding: 14px 22px; border-radius: 6px;
+  background: #efe4d1; color: #7a1a2e; font: 600 15px/1 var(--lp-sans);
+  transition: background-color .2s ease, transform .2s ease;
+}
+.hx-cta:hover { background: #fff7ea; }
+.hx-cta:active { transform: translateY(1px); }
+.hx-link {
+  display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; cursor: pointer;
+  font: 500 14px/1 var(--lp-sans); color: #efe4d1; opacity: 0.85;
+  text-decoration: underline; text-underline-offset: 4px; text-decoration-color: rgba(239, 228, 209, 0.4);
+}
+.hx-link:hover { opacity: 1; }
+.hx-cta:focus-visible, .hx-link:focus-visible { outline: 2px solid #c8405c; outline-offset: 3px; }
+
+/* the app, rising out of the hero */
+.hx-window {
+  position: relative; margin: 64px 0 0; width: min(1180px, 100%);
+  border-radius: 12px; overflow: hidden;
+  border: 1px solid rgba(239, 228, 209, 0.16);
+  box-shadow: 0 0 0 6px rgba(200, 64, 92, 0.08), 0 40px 120px rgba(0, 0, 0, 0.55), 0 0 80px rgba(143, 29, 66, 0.35);
+}
+.hx-window img { display: block; width: 100%; height: auto; }
+
+/* in dark mode the header sits over the night hero until the page scrolls */
+:root[data-theme="dark"] .nx-nav:not(.is-scrolled) .nx-nav-link,
+:root[data-theme="dark"] .nx-nav:not(.is-scrolled) .nx-nav-brand,
+:root[data-theme="dark"] .nx-nav:not(.is-scrolled) .nx-nav-icon { color: #efe4d1; }
+:root[data-theme="dark"] .nx-nav:not(.is-scrolled) .nx-nav-icon { border-color: rgba(239, 228, 209, 0.3); }
+
+/* ═══ Hero in light mode: cream paper, rose glow, maroon ink ═══ */
+:root[data-theme="light"] .hx {
+  color: var(--lp-ink);
+  background:
+    radial-gradient(60% 55% at 50% 0%, rgba(200, 64, 92, 0.22), transparent 70%),
+    radial-gradient(40% 45% at 78% 38%, rgba(143, 29, 66, 0.10), transparent 70%),
+    linear-gradient(180deg, #f1e2d8 0%, var(--lp-paper) 62%);
+}
+:root[data-theme="light"] .hx-copy::before { background: radial-gradient(closest-side, rgba(243, 236, 224, 0.82), transparent); }
+:root[data-theme="light"] .hx-title { color: var(--lp-ink); }
+:root[data-theme="light"] .hx-lede { color: var(--lp-ink-2); }
+:root[data-theme="light"] .hx-cta { background: var(--lp-accent); color: #fbf5ec; }
+:root[data-theme="light"] .hx-cta:hover { background: #a3264d; }
+:root[data-theme="light"] .hx-link { color: var(--lp-ink); text-decoration-color: rgba(28, 15, 20, 0.35); }
+:root[data-theme="light"] .hx-art > .hx-fig:first-child { opacity: 0.8; }
+:root[data-theme="light"] .hx-scan { background: linear-gradient(180deg, transparent, rgba(143, 29, 66, 0.06), transparent); }
+:root[data-theme="light"] .hx-window {
+  border-color: rgba(28, 15, 20, 0.14);
+  box-shadow: 0 0 0 6px rgba(143, 29, 66, 0.06), 0 40px 100px rgba(60, 20, 30, 0.28), 0 0 60px rgba(200, 64, 92, 0.18);
+}
+
+/* ═══ Grain, the Hermes way ═══
+   1. .nx-grain: a fixed canvas of moving per-pixel noise (Grain.jsx) at a
+      very low opacity, over every page.
+   2. .nx-specks: fine still specks over the coloured panels (the hero and
+      the closing call), the same SVG noise recipe Hermes uses on its plates. */
+.nx-grain {
+  position: fixed; inset: 0; width: 100%; height: 100%;
+  z-index: 140; pointer-events: none; opacity: 0.04;
+}
+:root[data-theme="dark"] .nx-grain { opacity: 0.028; }
+
+.nx-specks {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: 0.14;
+  background-size: 180px 180px;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.72' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 1 1 0 -1.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+/* on cream paper the specks are maroon instead of white */
+:root[data-theme="light"] .hx .nx-specks {
+  opacity: 0.22;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.72' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.48 0 0 0 0 0.1 0 0 0 0 0.18 1 1 1 0 -1.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.nx-cta .nx-specks { z-index: 1; opacity: 0.14; }
+.hx .nx-specks { opacity: 0.1; }
+.nx-cta-inner { position: relative; z-index: 2; }
+.hx-copy, .hx-window { z-index: 1; }
+
+
+@media (max-width: 820px) {
+  .hx { padding-top: 120px; }
+  .hx-art { width: 120vw; top: 90px; transform: translateX(-50%); opacity: 0.8; }
+  .hx-window { margin-top: 44px; border-radius: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-art > .hx-fig:first-child, .hx-scan { animation: none; }
+  .hx-scan { display: none; }
+}
+
+/* ═══ Arabic ═══ Latin fonts have no Arabic letters, so Arabic text uses
+   IBM Plex Sans Arabic; the page mirrors right to left. */
+:root[lang="ar"] .lp-root, :root[lang="ar"] .lp-root button {
+  font-family: "IBM Plex Sans Arabic", var(--lp-sans);
+}
+:root[lang="ar"] .hx-title { font-family: "Big Shoulders Display", "IBM Plex Sans Arabic", sans-serif; line-height: 1.1; letter-spacing: 0; font-size: clamp(48px, 6.4vw, 104px); }
+:root[lang="ar"] .hx-lede { font-size: 17px; line-height: 1.8; }
+:root[lang="ar"] .nx-h2, :root[lang="ar"] .nx-title, :root[lang="ar"] .nx-tag,
+:root[lang="ar"] .nx-nav-link, :root[lang="ar"] .nx-nav-cta, :root[lang="ar"] .lp-mobile-nav-link {
+  font-family: "IBM Plex Sans Arabic", var(--lp-sans); letter-spacing: 0; text-transform: none;
+}
+:root[lang="ar"] .nx-text, :root[lang="ar"] .nx-sub { line-height: 1.85; }
+:root[dir="rtl"] .hx-chev, :root[dir="rtl"] .lp-mobile-nav-link svg { transform: scaleX(-1); }
+:root[dir="rtl"] .hx-art { left: auto; right: 50%; transform: translateX(4%) scaleX(-1); }
+@media (max-width: 820px) { :root[dir="rtl"] .hx-art { transform: translateX(50%) scaleX(-1); } }
+/* language + theme sit together as one small pair of tools */
+.nx-nav-tools { display: flex; align-items: center; gap: 6px; }
+.nx-nav-lang { font: 600 14px/1 "IBM Plex Sans Arabic", var(--lp-sans); padding-bottom: 3px; }
+:root[lang="ar"] .nx-nav-lang { font: 600 10.5px/1 var(--lp-mono, monospace); letter-spacing: 0.04em; padding-bottom: 0; }

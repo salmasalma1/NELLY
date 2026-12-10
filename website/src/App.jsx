@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRoute, navigate } from './router';
 import { useTheme } from './theme';
+import { useLang, applyLang } from './i18n';
 import { getSession } from './auth';
 import LandingPage from './pages/LandingPage';
 import AuthPage from './pages/AuthPage';
@@ -19,6 +20,8 @@ const TITLES = {
 function App() {
   const { path, sub, params } = useRoute();
   const [theme, toggleTheme] = useTheme();
+  const [lang, toggleLang] = useLang();
+  const pageLang = applyLang(lang, path);
   const [session, setSession] = useState(getSession);
   const fromApp = params.get('from') === 'app';
 
@@ -42,12 +45,12 @@ function App() {
       />
     );
   }
-  if (path === '/download') return <DownloadPage {...shared} />;
+  if (path === '/download') return <DownloadPage {...shared} showDemo={params.get('show') === 'demo'} />;
   if (path === '/docs') return <DocsPage {...shared} sub={sub} />;
   if (path === '/account' && session) {
     return <AccountPage {...shared} fromApp={fromApp} onSignedOut={() => { setSession(null); navigate('/'); }} />;
   }
-  return <LandingPage {...shared} onNavigate={navigate} />;
+  return <LandingPage {...shared} onNavigate={navigate} lang={pageLang} onToggleLang={toggleLang} />;
 }
 
 export default App;
