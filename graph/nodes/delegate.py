@@ -33,6 +33,7 @@ def delegate_node(state: AgentState) -> dict:
             steps=node.get("steps", []), task_id=state.get("task_id", ""),
             screenshot=state.get("screenshot"), scenario=state.get("vision_scenario"),
             flag=node.get("flag"), max_actions=node.get("max_actions"),
+            session_id=state.get("session_id", ""), task_goal=state.get("goal", ""),
         )
     result = {**result, "node_id": node.get("id"), "round": state.get("plan_round", 1)}   # for the run trace
     # The verifier reads state["after_screenshot"]. Without this the VLM verifier never runs.

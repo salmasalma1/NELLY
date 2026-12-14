@@ -44,14 +44,33 @@ def verify_step_node(state: AgentState) -> dict:
 
     node = nodes[idx]
 
+    if sub.get("status") == "provider_failed":
+        failure = sub.get("provider_failure") or {}
+        return _persist(state, {"status": "failed", "task_outcome": failure.get("status", "worker_failed"),
+                                "provider_failure": failure,
+                                "retry_after_seconds": failure.get("retry_after_seconds"),
+                                "retryable": bool(sub.get("retryable")),
+                                "error": sub.get("error") or "Worker stopped after provider failure",
+                                "requires_user": False})
+    if sub.get("status") == "needs_regrounding" and "decider_error:" in str(sub.get("error", "")):
+        return _persist(state, {"status": "failed", "task_outcome": "worker_failed",
+                                "error": sub.get("error"), "retryable": not bool(state.get("actions")),
+                                "requires_user": False})
+
     if sub.get("status") == "cancelled":                 # the user stopped the run: nothing to judge
         return _persist(state, {"status": "escalate", "cancelled": True, "requires_user": False,
                                 "escalation_reason": "cancelled by the user"})
 
-    # Worker already refused to act (unreadable grounding / ungrounded step) -> escalate.
-    if sub.get("status") in ("needs_review", "needs_regrounding", "needs_approval", "needs_input"):
+    if sub.get("status") in ("needs_review", "needs_regrounding"):
+        return _persist(state, {"status": "escalate", "task_outcome": "worker_failed",
+                                "escalation_reason": sub.get("error") or sub.get("status"),
+                                "requires_user": False})
+
+    # Only an explicit worker clarification or safety approval requires a user decision.
+    if sub.get("status") in ("needs_approval", "needs_input"):
         return _persist(state, {
             "status": "escalate",
+            "task_outcome": "needs_user_input",
             "escalation_reason": sub.get("error") or sub.get("status"),
             "requires_user": True,
         })
@@ -118,7 +137,9 @@ def finalize_node(state: AgentState) -> dict:
 
     never_ran = any(v.get("executed") is False for v in recent)
 
-    if state.get("cancelled"):
+    if state.get("provider_failure"):
+        status = "failed"
+    elif state.get("cancelled"):
         status = "cancelled"
     elif escalated:
         status = "escalated"
@@ -132,6 +153,7 @@ def finalize_node(state: AgentState) -> dict:
 
     return {
         "status": status,
+        "task_outcome": state.get("task_outcome") or ("completed" if status == "completed" else status),
         "verification_summary": {
             "final_round": final_round,
             "attempts_total": len(verifs),

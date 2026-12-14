@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1020">
+  <title>NELLY — Voice workspace</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="rail" aria-label="Main navigation">
+      <a class="brand" href="/" aria-label="NELLY home"><span class="brand-mark"><i></i><i></i><i></i></span><span>NELLY</span></a>
+      <nav class="rail-nav">
+        <button class="nav-item active" aria-label="Conversation"><span class="nav-icon">◉</span><span>Conversation</span></button>
+        <button class="nav-item" id="newChat" aria-label="New conversation"><span class="nav-icon">＋</span><span>New chat</span></button>
+      </nav>
+      <div class="rail-bottom"><span class="avatar-small">N</span><span class="rail-user">Local workspace</span><span class="local-lock" title="Audio stays on this machine">⌑</span></div>
+    </aside>
+
+    <main class="main-panel">
+      <header class="topbar">
+        <div class="crumb"><span class="crumb-muted">Workspace</span><span class="crumb-sep">/</span><strong>New conversation</strong></div>
+        <div class="top-actions">
+          <span class="connection-pill" id="connection"><span class="status-dot"></span><span>Connecting</span></span>
+          <button class="icon-button" id="settingsToggle" aria-label="Voice settings" title="Voice settings">☷</button>
+        </div>
+      </header>
+
+      <section class="conversation" id="conversation" aria-live="polite" aria-label="Conversation">
+        <div class="welcome" id="welcome">
+          <div class="orb-wrap"><div class="orb-halo"></div><div class="orb"><span class="orb-core"></span><i class="orb-wave wave-a"></i><i class="orb-wave wave-b"></i></div><span class="orb-spark spark-one"></span><span class="orb-spark spark-two"></span></div>
+          <p class="eyebrow"><span class="eyebrow-line"></span> YOUR PERSONAL ASSISTANT <span class="eyebrow-line"></span></p>
+          <h1>A little more human.<br><span>A lot more helpful.</span></h1>
+          <p class="welcome-copy">Ask NELLY anything, or tell her what you need.<br>Your voice stays yours. Your choices stay yours.</p>
+          <div class="suggestions">
+            <button class="suggestion" data-prompt="Explain the difference between an API and a WebSocket"><span class="suggestion-icon">✳</span><span><strong>Explain something</strong><small>Make a complex idea clear</small></span><span class="suggestion-arrow">↗</span></button>
+            <button class="suggestion" data-prompt="Help me plan my next project"><span class="suggestion-icon">⌘</span><span><strong>Plan a project</strong><small>Turn a goal into next steps</small></span><span class="suggestion-arrow">↗</span></button>
+            <button class="suggestion" data-prompt="What can you help me with?"><span class="suggestion-icon">◌</span><span><strong>Explore NELLY</strong><small>See what your assistant can do</small></span><span class="suggestion-arrow">↗</span></button>
+          </div>
+        </div>
+        <div class="messages" id="messages"></div>
+        <div class="transcript-card hidden" id="transcriptCard">
+          <div class="transcript-head"><div><span class="live-dot"></span><strong>Review your transcript</strong><span class="transcript-caption">Nothing is sent until you confirm.</span></div><button class="text-button" id="discardTranscript">Discard</button></div>
+          <div class="transcript-columns">
+            <label class="transcript-field"><span>ORIGINAL AUDIO TRANSCRIPT</span><textarea id="originalText" readonly rows="3" dir="auto"></textarea></label>
+            <label class="transcript-field"><span>NELLY NORMALIZED TRANSCRIPT</span><textarea id="normalizedText" readonly rows="3" dir="auto"></textarea></label>
+          </div>
+          <div class="normalization-note" id="normalizationNote"></div>
+          <div class="review-candidates hidden" id="reviewCandidates"><strong>Suggestions to review — not applied</strong><ul id="reviewCandidateList"></ul></div>
+          <label class="transcript-field confirmed-field"><span>YOUR CONFIRMED TEXT — EDIT BEFORE SENDING</span><textarea id="confirmedText" rows="3" dir="auto"></textarea></label>
+          <div class="transcript-footer"><span class="privacy-note">⌑ &nbsp;Your recording is processed locally</span><button class="send-confirm" id="confirmTranscript">Send to NELLY <span>↗</span></button></div>
+        </div>
+      </section>
+
+      <footer class="composer-wrap">
+        <div class="record-panel hidden" id="recordPanel">
+          <div class="recording-label"><span class="recording-dot"></span><strong id="recordState">Listening</strong><time id="recordTimer">00:00</time></div>
+          <div class="meter" id="meter" aria-label="Live microphone level"></div>
+          <div class="record-actions"><span class="mic-hint" id="micHint">Speak naturally. Your transcript will be ready to review.</span><button class="cancel-record" id="cancelRecord">Cancel</button><button class="stop-record" id="stopRecord"><span class="stop-square"></span> Finish recording</button></div>
+        </div>
+        <div class="composer" id="composer">
+          <button class="icon-button upload-button" id="uploadButton" aria-label="Upload a WAV file" title="Upload a WAV file">⌁</button>
+          <button class="mic-button" id="micButton" aria-label="Start microphone recording" title="Record a voice message"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3"></rect><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M9 21.5h6"></path></svg></button>
+          <input id="audioFile" type="file" accept=".wav,audio/wav,audio/x-wav" hidden>
+          <textarea id="messageInput" rows="1" placeholder="Message NELLY…" aria-label="Message NELLY"></textarea>
+          <div class="composer-actions"><select id="languageSelect" aria-label="Recognition language"><option value="Arabic">عربي</option><option value="English">English</option></select><button class="send-button" id="sendButton" aria-label="Send message"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 5l7 7-7 7"></path></svg></button></div>
+        </div>
+        <div class="composer-meta"><span><kbd>Enter</kbd> to send <span class="meta-divider">·</span> <kbd>Shift + Enter</kbd> for a new line</span><span>Local voice processing <span class="meta-shield">⌑</span></span></div>
+      </footer>
+    </main>
+
+    <aside class="settings-drawer" id="settingsDrawer" aria-label="Voice settings" aria-hidden="true">
+      <div class="drawer-head"><div><span class="eyebrow-small">PREFERENCES</span><h2>Your voice</h2></div><button class="icon-button" id="settingsClose" aria-label="Close settings">×</button></div>
+      <p class="drawer-copy">Choose how NELLY sounds when she speaks back.</p>
+      <label class="setting-label" for="voiceSelect">VOICE PROFILE</label>
+      <select id="voiceSelect" class="voice-select"><option value="yasmin">Yasmin · Egyptian Arabic</option><option value="my_voice">My voice · private profile</option></select>
+      <p class="profile-hint" id="profileHint">Your voice preference is saved on this device.</p>
+      <div class="setting-divider"></div>
+      <label class="toggle-row"><span><strong>Spoken replies</strong><small>Read NELLY’s final answer aloud</small></span><input type="checkbox" id="speakReplies"><i class="toggle-track"></i></label>
+      <div class="setting-divider"></div>
+      <div class="privacy-card"><span class="privacy-shield">⌑</span><div><strong>Private by design</strong><p>Microphone audio is sent to local NELLY services for transcription. Your personal voice profile stays on this computer.</p></div></div>
+      <div class="drawer-status" id="serviceStatus">Checking local services…</div>
+    </aside>
+    <div class="drawer-backdrop" id="drawerBackdrop"></div>
+    <audio id="wavFallback" class="hidden"></audio>
+    <div class="toast" id="toast" role="status"></div>
+  </div>
+</body>
+</html>

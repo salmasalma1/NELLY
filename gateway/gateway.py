@@ -19,12 +19,13 @@ def detect_language(text: str) -> str:
 
 
 def normalize_task(text: str, source: str = "text", session_id: str = None,
-                   task_id: str = None, language: Optional[str] = None) -> Dict:
+                   task_id: str = None, language: Optional[str] = None,
+                   transcript_event: Optional[dict] = None) -> Dict:
     """Entry point for the Orchestrator. `text` is typed text or a confirmed voice transcript."""
     if not text or not text.strip():
         raise ValueError("empty task")
     text = re.sub(r"\s+", " ", text).strip()
-    return {
+    state = {
         "task_id": task_id or str(uuid.uuid4()),
         "session_id": session_id or str(uuid.uuid4()),
         "goal": text,
@@ -36,14 +37,18 @@ def normalize_task(text: str, source: str = "text", session_id: str = None,
         "nodes": [],
         "sub_results": [],
     }
+    if transcript_event is not None:
+        state.update({
+            "transcript_original": transcript_event["original_text"],
+            "transcript_normalization": transcript_event["normalization"],
+            "voice_source": transcript_event["source"],
+            "voice_context": transcript_event.get("context", {}),
+            "input_language": transcript_event["language"],
+        })
+    return state
 
 
-# ----------------------------------------------------------------- voice (later)
-def transcribe(audio_path: str) -> str:
-    """Voice boundary: NOT wired yet, on purpose. The agent takes text for now.
-
-    It raises instead of returning a canned sentence: a stub that "hears" something would make
-    the whole pipeline look like it understood audio it never heard. When voice comes, the
-    transcript must be confirmed by the user before anything runs.
-    """
-    raise NotImplementedError(f"Voice is not wired yet: pass text instead of an audio file ({audio_path!r}).")
+def transcribe(audio_path: str, **kwargs) -> dict:
+    """Return the validated transcript event from the configured QwenCleo service."""
+    from gateway.voice_io import QwenCleoASR
+    return QwenCleoASR().transcribe(audio_path, **kwargs)

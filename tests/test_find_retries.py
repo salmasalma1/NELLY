@@ -49,7 +49,8 @@ def boom(s, u, **k):
 looks.clear()
 llm.chat_json = boom
 r = A.run_app_subgraph("Notepad", "make a folder", ["click New folder"], "t", flag="x", max_actions=1)
-assert len(looks) == 1 and r["status"] == "needs_regrounding" and "decider_error" in r["error"] and "searched" not in r["error"], (looks, r)
+assert len(looks) == 1 and r["status"] == "provider_failed" \
+    and r["provider_failure"]["status"] == "provider_unavailable" and "searched" not in r["error"], (looks, r)
 
 os.environ["NELLY_FIND_RETRIES"] = "0"
 r = run([bad])

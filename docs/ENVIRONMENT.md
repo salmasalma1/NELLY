@@ -11,8 +11,12 @@ Secrets (API keys) belong in `.env`, which is never committed. Never paste their
 | `NELLY_DRY_RUN` | `1` = force a dry run, even if `NELLY_LIVE_INPUT=1` (tests set it). |
 | `NELLY_POLICY_MODE` | `standard` (ask only for the always-ask list) or `strict` (also ask for anything above low risk). [standard] |
 | `NELLY_APP_ALLOWLIST` | Comma list of apps that need no approval. [the Safety schema's apps] |
-| `NELLY_SAFETY_MODULE` | Importable module with `check(request)`: the real safety module. [mock policy] |
+| `NELLY_SAFETY_MODULE` | Importable module with callable `check(request)`: the real safety module. Live mode fails closed if Mock is resolved, except for the explicit restricted development profile described below. |
+| `NELLY_ALLOW_MOCK_LIVE` | Process-scoped explicit opt-in used only with `NELLY_MOCK_LIVE_PROFILE=restricted_mock_live`; the launcher asks for both `ALLOW RESTRICTED MOCK LIVE` and `RUN-LIVE`. Never persist these values in `.env`. |
+| `NELLY_MOCK_LIVE_PROFILE` | Must equal `restricted_mock_live` together with the opt-in above. Mock remains reported as Mock and `live_safe=false`; actions are limited to one verified Notepad session and its owned dialogs. |
 | `NELLY_EXECUTOR` | `desktop` (old name `team1` still accepted) = run the desktop executor through `execution/executor_bridge.py`. [our interim executor] |
+
+`NELLY_PLAN_CHECK=off` skips only the model plan-review step. It does not select Live Input, change the Safety provider, or enable Mock Live compatibility. Default launcher mode is DRY RUN. To use the restricted Mock development mode, run `Start-NELLY.ps1 -LiveInput -AllowMockLive` and enter both exact confirmations in the launcher. The CLI equivalent is `python run.py --allow-mock-live [--trace]` and asks the same confirmations. Without those explicit opt-ins, Mock remains blocked for Live Input.
 
 ## Vision (nelly_vision)
 
@@ -80,6 +84,8 @@ Secrets (API keys) belong in `.env`, which is never committed. Never paste their
 
 ## Store, persistence and output
 
+Voice and greeting settings are documented in [VOICE_IO.md](VOICE_IO.md): `NELLY_GREETING_ENABLED`, `NELLY_GREETING_TEXT`, `NELLY_GREETING_SPEAK`, `NELLY_GREETING_VOICE_ID`, ASR and TTS configuration, `NELLY_WEB_MAX_SESSIONS`, and `NELLY_WEB_ORIGINS`. Provider 429s are reported separately from user clarification; a retry is offered only when no desktop actions were dispatched.
+
 | Variable | Meaning |
 |---|---|
 | `NELLY_PERSIST` | `0` = turn persistence off. |
@@ -98,3 +104,10 @@ Secrets (API keys) belong in `.env`, which is never committed. Never paste their
 ## Start-up checks
 
 `run.py` prints a `[startup] WARNING` line when the weights variable of the detector that will run (`NELLY_OMNIPARSER_V3_WEIGHTS` by default, `NELLY_DETECTOR_WEIGHTS` with `NELLY_DETECTOR_BACKEND=yolo`) is not set or points to a missing file, and when free memory is below `NELLY_MIN_FREE_MEM_GB`. The checks only read; they never start a model and never print a secret.
+# Restricted Mock Live Notepad profile
+
+`Start-NELLY.ps1 -LiveInput -AllowMockLive` is a local development compatibility profile, not a real Safety provider. It requires the launcher's exact `ALLOW RESTRICTED MOCK LIVE` and `RUN-LIVE` confirmations. The launcher sets process-scoped `NELLY_ALLOW_MOCK_LIVE=1`, `NELLY_MOCK_LIVE_PROFILE=restricted_mock_live`, and `NELLY_EXECUTOR=desktop`; it restores their prior values when Uvicorn exits. The matching CLI entry point is `python run.py --allow-mock-live` and uses the same confirmations and executor.
+
+The profile scopes input to the single verified Notepad HWND opened/focused for the current session and to dialogs whose live Win32 root owner is that exact HWND. File selection is limited to absolute local `.txt` paths beneath the current user's profile, entered through a verified UI Automation filename control. UNC/device paths, protected directories, shell execution, other apps, deletion controls, and unverified dialogs remain blocked. Changes to an already-open document and overwrite confirmation require the bound Safety approver; a headless run without one pauses. If the installed Notepad dialog does not expose the filename control identity, the action fails closed.
+
+`NELLY_PLAN_CHECK=off` only affects plan validation; it does not enable live input or change Safety decisions.

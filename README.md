@@ -139,6 +139,18 @@ Everything is set with environment variables. The full list, with defaults, is i
 | `python tools/llm_bench.py --models a,b` | Which model should decide actions and which should plan? (synthetic screens) |
 | `python tools/run_viewer.py runs/run_X.json` | Turn a run trace into one HTML page |
 
+## Voice input and output
+
+The voice workspace runs on FastAPI and is served locally at `http://127.0.0.1:8000`. It records microphone audio in the browser, converts it to the QwenCleo fixture format, previews original and normalized text, and only submits after confirmation. Typed chat and confirmed transcripts use the same Session and LangGraph. See [docs/VOICE_IO.md](docs/VOICE_IO.md) for configuration, endpoint details, voice profiles, tests, and current verification limits.
+
+```powershell
+& .\.venv_perf\Scripts\Activate.ps1
+$env:NELLY_VOICE_PACKAGE_ROOT = (Resolve-Path '..\Nelly Voice agent').Path
+$env:NELLY_TTS_ENABLED = '1'
+# Set NELLY_LLM_API_KEY using your secret manager or secure prompt; never paste it into source/docs.
+python -m uvicorn gateway.web_api:app --host 127.0.0.1 --port 8000
+```
+
 ## Tests
 
 ```bash

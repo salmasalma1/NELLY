@@ -43,6 +43,11 @@ _LEGACY = {"allow": APPROVED, "approve": APPROVED,
 # Actions that must never be auto-approved, whatever the mode or scope.
 ALWAYS_ASK = ("delete", "send", "submit", "pay", "purchase", "uninstall", "format")
 
+# Explicit local-development compatibility profile. The Mock provider remains Mock;
+# this profile adds narrow per-action checks for a session-bound Notepad HWND/dialog.
+MOCK_LIVE_PROFILE = "restricted_mock_live"
+MOCK_LIVE_APPS = frozenset({"notepad"})
+
 # A press or a click can delete without any action type saying so (the Delete key, a "Delete" menu item).
 # The request builder asks destructive_reason(); a non-empty answer makes the request always-ask.
 DESTRUCTIVE_KEYS = ("delete", "del")
@@ -205,6 +210,8 @@ class _ModuleSafety:
 
     def __init__(self, mod):
         self.mod, self.name = mod, getattr(mod, "__name__", "external")
+        if not callable(getattr(mod, "check", None)):
+            raise TypeError("safety provider must expose callable check(request)")
 
     def check(self, request: dict) -> dict:
         try:
@@ -303,10 +310,25 @@ class Gate:
         return ((req.get("action_type") or "").lower(), (req.get("application") or "").lower())
 
     def check(self, request: dict) -> dict:
+        mock_live = live_input_requested() and getattr(self.backend, "name", "") == "mock"
+        if mock_live and not restricted_mock_live_enabled():
+            return {"decision": BLOCKED, "action_id": request.get("action_id"),
+                    "task_id": request.get("task_id"), "mock": True,
+                    "reason": "live execution is blocked: MOCK safety is active; configure a real "
+                              "NELLY_SAFETY_MODULE exposing check(request)"}
+        compatibility_block = mock_live and not restricted_mock_action_allowed(request)
         h = proposal_hash(request)
         d = dict(normalize_decision(self.backend.check(request)))
         d["proposal_hash"] = h
         d.setdefault("policy_mode", policy_mode())
+        if compatibility_block:
+            return {**d, "decision": BLOCKED, "policy_id": "mock-restricted-live-policy",
+                    "reason": "blocked by restricted_mock_live: action, task intent, Notepad HWND, owned dialog, "
+                              "or target could not be verified"}
+        if mock_live and restricted_mock_action_requires_approval(request):
+            d = {**d, "decision": NEEDS_USER_APPROVAL, "always_ask": True,
+                 "policy_id": "mock-restricted-notepad-approval",
+                 "reason": restricted_mock_approval_reason(request)}
         if d["decision"] != NEEDS_USER_APPROVAL:
             return d
 
@@ -380,6 +402,9 @@ def reset():
 
 def get_safety() -> Gate:
     if _gate[0] is not None:
+        # Re-check execution mode even when a caller cached the gate during dry-run.
+        # Otherwise a later env change to LIVE could skip the startup fail-closed guard.
+        assert_live_safety_ready(_gate[0])
         return _gate[0]
     backend = None
     name = os.getenv("NELLY_SAFETY_MODULE", "")
@@ -393,4 +418,173 @@ def get_safety() -> Gate:
         except Exception as e:                                    # noqa: BLE001
             print(f"[safety] cannot import {name}: {e} -> using mock")
     _gate[0] = Gate(backend or MockSafety())
+    assert_live_safety_ready(_gate[0])
     return _gate[0]
+
+
+def live_input_requested() -> bool:
+    return os.getenv("NELLY_LIVE_INPUT", "0").strip().lower() in {"1", "true", "yes", "on"} and \
+        os.getenv("NELLY_DRY_RUN", "0").strip().lower() not in {"1", "true", "yes", "on"}
+
+
+def restricted_mock_live_enabled() -> bool:
+    """True only for explicit live mode plus the named, process-scoped opt-in."""
+    return live_input_requested() and \
+        os.getenv("NELLY_ALLOW_MOCK_LIVE", "0").strip().lower() in {"1", "true", "yes", "on"} and \
+        os.getenv("NELLY_MOCK_LIVE_PROFILE", "").strip().lower() == MOCK_LIVE_PROFILE
+
+
+def restricted_mock_action_allowed(request: dict) -> bool:
+    """Allow only actions proven to target this session's authorized Notepad window/dialog."""
+    if not isinstance(request, dict) or request.get("destructive"):
+        return False
+    action = str(request.get("action_type") or "").strip().lower()
+    app = str(request.get("application") or "").strip().lower()
+    params = request.get("parameters") or {}
+    if app not in MOCK_LIVE_APPS or not isinstance(params, dict):
+        return False
+    if action == "open_app":
+        target_app = str(params.get("app") or "").strip().lower()
+        return (target_app in MOCK_LIVE_APPS and set(params) == {"app"} and
+                not request.get("target_element_id"))
+    if action not in {"click", "double_click", "type", "press", "scroll"}:
+        return False
+    from execution import notepad_scope
+    context = request.get("execution_context") if isinstance(request.get("execution_context"), dict) else {}
+    window = context.get("window") if isinstance(context.get("window"), dict) else None
+    ok, _reason, kind = notepad_scope.verify_window(str(request.get("session_id") or ""), window)
+    if not ok:
+        return False
+    element = context.get("target_element") if isinstance(context.get("target_element"), dict) else None
+    if not notepad_scope.action_intent_allowed(action, params, element or {}, request.get("task_goal", "")):
+        return False
+    if action == "press":
+        keys = params.get("keys")
+        if not notepad_scope.allowed_notepad_keys(keys):
+            return False
+        if kind == "owned_dialog":
+            if any(str(k).strip().lower() == "delete" for k in keys):
+                return False
+            snap = notepad_scope.lease_snapshot(str(request.get("session_id") or "")) or {}
+            mode = snap.get("dialog_mode")
+            chord = tuple(sorted(str(k).strip().lower() for k in keys))
+            if chord == ("ctrl", "a"):
+                return bool(snap.get("dialog_filename_focused")) and mode in {"open", "save", "save_as"}
+            if chord == ("enter",):
+                if mode == "overwrite":
+                    return True
+                return bool(snap.get("pending_path")) and mode in {"open", "save", "save_as"}
+            return False
+        return kind == "document"
+    if action in {"type", "click", "double_click", "scroll"}:
+        if not request.get("target_element_id"):
+            return False
+        ok, _ = notepad_scope.validate_target_element(window, element)
+        if not ok:
+            return False
+        if kind == "owned_dialog":
+            snap = notepad_scope.lease_snapshot(str(request.get("session_id") or "")) or {}
+            mode = snap.get("dialog_mode")
+            if mode not in {"open", "save", "save_as", "overwrite"}:
+                return False
+            if action == "type":
+                return (notepad_scope.is_filename_control(element) and
+                        notepad_scope.validate_user_txt_path(
+                            str(params.get("text") or ""), operation="open" if mode == "open" else mode)[0])
+            if action in {"click", "double_click"}:
+                label = str(element.get("text") or element.get("description") or "").strip().lower()
+                if notepad_scope.is_filename_control(element):
+                    return action == "click" and mode in {"open", "save", "save_as"}
+                if action != "click" or not request.get("target_element_id"):
+                    return False
+                if mode == "open":
+                    return label == "open" and bool(snap.get("pending_path"))
+                if mode in {"save", "save_as"}:
+                    return label == "save" and bool(snap.get("pending_path"))
+                if mode == "overwrite":
+                    return label in {"yes", "replace", "overwrite"}
+            if action == "press":
+                keys = tuple(sorted(str(k).strip().lower() for k in (params.get("keys") or [])))
+                if keys == ("ctrl", "a"):
+                    return bool(snap.get("dialog_filename_focused")) and mode in {"open", "save", "save_as"}
+                if keys == ("enter",):
+                    if mode == "overwrite":
+                        return True
+                    return bool(snap.get("pending_path")) and mode in {"open", "save", "save_as"}
+            return False
+        return kind == "document"
+    return False
+
+
+def restricted_mock_action_requires_approval(request: dict) -> bool:
+    """Existing document edits and overwrite confirmations always require the bound approver."""
+    from execution import notepad_scope
+    session_id = str(request.get("session_id") or "")
+    snap = notepad_scope.lease_snapshot(session_id) or {}
+    action = str(request.get("action_type") or "").lower()
+    params = request.get("parameters") if isinstance(request.get("parameters"), dict) else {}
+    context = request.get("execution_context") if isinstance(request.get("execution_context"), dict) else {}
+    element = context.get("target_element") if isinstance(context.get("target_element"), dict) else {}
+    label = str(element.get("text") or element.get("description") or "").strip().lower()
+    mode = snap.get("dialog_mode")
+    if mode == "overwrite" and action in {"click", "double_click", "press"}:
+        return label in {"yes", "replace", "overwrite"} or action == "press" and "enter" in (params.get("keys") or [])
+    if action == "type" and snap and not snap.get("document_is_new") and mode is None:
+        return True
+    if action == "press" and snap and not snap.get("document_is_new") and mode is None:
+        keys = {str(k).lower() for k in (params.get("keys") or [])}
+        return "delete" in keys or "backspace" in keys or keys == {"ctrl", "v"}
+    return False
+
+
+def restricted_mock_approval_reason(request: dict) -> str:
+    action = str(request.get("action_type") or "action")
+    return (f"restricted Notepad mode requires a separate user approval before this {action}; "
+            "startup confirmation does not authorize document edits or overwrites")
+
+
+def safety_status() -> dict:
+    """Report the provider actually resolved by the safety boundary."""
+    gate = get_safety()
+    mock = getattr(gate.backend, "name", "") == "mock"
+    configured = os.getenv("NELLY_SAFETY_MODULE", "").strip()
+    if not mock:
+        live_safe, reason = _probe_real_provider(gate)
+    elif restricted_mock_live_enabled():
+        live_safe, reason = False, "MOCK safety remains active; restricted development live profile is enabled"
+    else:
+        live_safe, reason = False, "MOCK safety is active; live execution is blocked"
+    return {"provider": getattr(gate.backend, "name", "unknown"), "mock": mock,
+            "configured_module": configured or None, "live_safe": live_safe,
+            "live_input_requested": live_input_requested(),
+            "restricted_mock_live": restricted_mock_live_enabled(),
+            "reason": reason}
+
+
+def _probe_real_provider(gate):
+    try:
+        probe = gate.backend.check({"probe": True, "action_id": "startup-safety-probe",
+                                    "task_id": "startup-safety-probe", "action_type": "provider_probe",
+                                    "risk_level": "high", "parameters": {}})
+        if (not isinstance(probe, dict) or probe.get("decision") not in DECISIONS or
+                probe.get("mock") is True or "safety module raised" in str(probe.get("reason", ""))):
+            return False, "The configured Safety provider failed its read-only validation probe"
+        return True, None
+    except Exception as exc:
+        return False, f"Safety provider validation failed ({type(exc).__name__})"
+
+
+def assert_live_safety_ready(gate=None) -> None:
+    if live_input_requested():
+        gate = gate or _gate[0]
+        if gate is None or getattr(gate.backend, "name", "") == "mock":
+            if gate is not None and restricted_mock_live_enabled():
+                return
+            module = os.getenv("NELLY_SAFETY_MODULE", "").strip() or "<unset>"
+            raise RuntimeError("Live desktop execution refused: no real Safety provider is active. "
+                               f"NELLY_SAFETY_MODULE={module}; configure an importable provider exposing "
+                               "check(request), or run with NELLY_DRY_RUN=1.")
+        valid, reason = _probe_real_provider(gate)
+        if not valid:
+            raise RuntimeError("Live desktop execution refused: the configured real Safety provider failed "
+                               f"startup validation ({reason}).")

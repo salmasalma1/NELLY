@@ -23,6 +23,16 @@ class AgentState(TypedDict, total=False):
     error: Optional[str]
     # Gateway
     task_source: str  # "voice" | "text"
+    transcript_original: Optional[str]
+    transcript_normalized: Optional[str]
+    transcript_confirmed: Optional[str]
+    transcript_user_edited: Optional[bool]
+    transcript_normalization: Optional[dict]
+    voice_source: Optional[dict]
+    voice_context: Optional[dict]
+    input_language: Optional[str]
+    voice_id: Optional[str]
+    audio_delivery: Optional[str]
     # Verification loop
     last_sub_result: Optional[dict]
     verifications: List[dict]     # one entry per node attempt: passed/reason/confidence/method

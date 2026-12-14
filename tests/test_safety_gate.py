@@ -68,10 +68,113 @@ os.environ["NELLY_SAFETY_MODULE"] = "fake_safety"; sp.reset(); r = sp.get_safety
 assert r["decision"] == "approved" and r["mock"] is False and r["normalized_from"] == "allow" and r["policy_id"] == "p1"
 mod.check = lambda r: 1 / 0; sp.reset(); r = sp.get_safety().check(req("click"))
 assert r["decision"] == "blocked" and "ZeroDivisionError" in r["reason"]
+assert sp.safety_status()["live_safe"] is False
 del os.environ["NELLY_SAFETY_MODULE"]; sp.reset()
+
+# 6b) Mock safety is usable for dry runs but can never approve live desktop execution.
+os.environ["NELLY_DRY_RUN"] = "1"; os.environ["NELLY_LIVE_INPUT"] = "0"; sp.reset()
+assert sp.safety_status()["mock"] is True and sp.safety_status()["live_safe"] is False
+import execution.desktop_adapter as dry_executor
+dry_result = dry_executor.execute({"action_id": "dry-probe", "task_id": "dry-probe",
+                                  "action_type": "press", "parameters": {"keys": ["ctrl", "k"]}})
+assert dry_result["status"] == "success" and dry_result["output"]["dry_run"] is True
+# A Gate first resolved during dry-run must not bypass the Live startup guard when reused.
+os.environ["NELLY_DRY_RUN"] = "0"; os.environ["NELLY_LIVE_INPUT"] = "1"; sp.reset()
+try:
+    sp.get_safety()
+    raise AssertionError("mock safety unexpectedly allowed live startup")
+except RuntimeError as exc:
+    assert "NELLY_SAFETY_MODULE" in str(exc)
+# Cached gate case: initialize it safely, then request Live without the compatibility opt-in.
+os.environ["NELLY_DRY_RUN"] = "1"; sp.reset(); cached_mock = sp.get_safety()
+os.environ["NELLY_DRY_RUN"] = "0"
+try:
+    sp.get_safety()
+    raise AssertionError("cached Mock gate bypassed live startup validation")
+except RuntimeError as exc:
+    assert "no real Safety provider" in str(exc)
+# The CLI workflow sets LIVE_INPUT=1 without setting DRY_RUN. That must be live
+# to the safety gate, matching execution.executor_bridge.live_requested().
+os.environ.pop("NELLY_DRY_RUN", None); os.environ["NELLY_LIVE_INPUT"] = "1"; sp.reset()
+assert sp.live_input_requested() is True
+try:
+    sp.get_safety()
+    raise AssertionError("unset DRY_RUN incorrectly let Mock safety initialize in live mode")
+except RuntimeError as exc:
+    assert "no real Safety provider" in str(exc)
+os.environ["NELLY_DRY_RUN"] = "1"; os.environ["NELLY_LIVE_INPUT"] = "1"; sp.reset()
+assert sp.live_input_requested() is False  # explicit dry-run still takes precedence
+os.environ["NELLY_DRY_RUN"] = "0"; sp.reset()
+sp.reset(); mock_gate = sp.Gate(sp.MockSafety())
+assert mock_gate.check(req("click"))["decision"] == sp.BLOCKED
+import graph.subgraphs.app_subgraph as safety_worker
+old_target, old_act = safety_worker.check_target, safety_worker._act
+ran = []
+safety_worker.check_target = lambda *_a, **_k: (True, "")
+safety_worker._act = lambda *_a, **_k: ran.append(True)
+sub = {"steps_done": []}
+ok, _ = safety_worker._perform({"action": "click", "params": {}, "element": {"id": "e"}},
+                               "Notepad", "t", mock_gate, sub, {"quality": {"score": 1}}, "click")
+assert not ok and not ran and sub["last_safety_decision"]["decision"] == sp.BLOCKED
+safety_worker.check_target, safety_worker._act = old_target, old_act
+os.environ.pop("NELLY_SAFETY_MODULE", None)
+try:
+    sp.get_safety()
+    raise AssertionError("missing real safety provider unexpectedly initialized for live mode")
+except RuntimeError as exc:
+    assert "no real Safety provider" in str(exc)
+os.environ["NELLY_DRY_RUN"] = "1"; os.environ["NELLY_LIVE_INPUT"] = "0"; sp.reset()
+mod.check = lambda r: {"decision": "blocked", "mock": False}
+os.environ["NELLY_SAFETY_MODULE"] = "fake_safety"; sp.reset()
+assert sp.safety_status()["provider"] == "fake_safety" and sp.safety_status()["live_safe"] is True
+del os.environ["NELLY_SAFETY_MODULE"]; sp.reset()
+
+# 6c) restricted Mock Live is limited to a session-bound Notepad scope.
+os.environ["NELLY_DRY_RUN"] = "0"; os.environ["NELLY_LIVE_INPUT"] = "1"
+os.environ["NELLY_ALLOW_MOCK_LIVE"] = "1"
+os.environ["NELLY_MOCK_LIVE_PROFILE"] = sp.MOCK_LIVE_PROFILE
+sp.reset(); gate = sp.get_safety()
+assert gate.backend.name == "mock" and sp.safety_status()["live_safe"] is False
+assert sp.safety_status()["restricted_mock_live"] is True
+open_request = req("open_app", "Notepad", parameters={"app": "Notepad"})
+focus_request = req("focus_window", "Notepad")
+assert gate.check(open_request)["decision"] == sp.APPROVED
+assert gate.check(open_request)["mock"] is True
+assert gate.check(focus_request)["decision"] == sp.BLOCKED
+for denied in (
+        req("open_app", "PowerShell", parameters={"app": "PowerShell"}),
+        req("type", "Notepad", target_element_id="textbox", parameters={"text": "hello"}),
+        req("press", "Notepad", parameters={"keys": ["enter"]}),
+        req("click", "Notepad", target_element_id="e1"),
+        req("save_file", "Notepad", parameters={"path": "x.txt"}),
+        req("open_app", "Notepad", parameters={"app": "Notepad", "command": "arbitrary"}),
+        req("open_app", "Notepad", parameters={"app": "Notepad"}, destructive="deletes a file"),
+):
+    assert gate.check(denied)["decision"] == sp.BLOCKED, denied
+
+# Mock executor: open_app reaches the existing worker only after its Gate decision;
+# a blocked type request cannot reach the executor.
+old_target, old_act = safety_worker.check_target, safety_worker._act
+ran = []
+safety_worker.check_target = lambda *_a, **_k: (True, "")
+safety_worker._act = lambda *_a, **_k: ran.append(True) or {"status": "success", "output": {}}
+sub = {"steps_done": []}
+ok, _ = safety_worker._perform({"action": "open_app", "params": {"app": "Notepad"}, "element": {},
+                                 "decider": "test", "why": "explicit test"},
+                               "Notepad", "t", gate, sub, {"quality": {"score": 1}}, "open Notepad")
+assert ok and ran == [True] and sub["actions"][-1]["mock"] is True
+sub = {"steps_done": []}
+ok, _ = safety_worker._perform({"action": "type", "params": {"text": "test"},
+                                 "element": {"id": "textbox"}, "decider": "test", "why": "explicit test"},
+                               "Notepad", "t", gate, sub, {"quality": {"score": 1}}, "type test")
+assert not ok and ran == [True] and sub["actions"][-1]["result_status"] == "not_run"
+safety_worker.check_target, safety_worker._act = old_target, old_act
+os.environ.pop("NELLY_ALLOW_MOCK_LIVE", None); os.environ.pop("NELLY_MOCK_LIVE_PROFILE", None)
+os.environ["NELLY_DRY_RUN"] = "1"; os.environ["NELLY_LIVE_INPUT"] = "0"; sp.reset()
 
 # 7) worker: action rows carry the decision/approval; a changed request is not executed
 import graph.subgraphs.app_subgraph as w
+real_worker_act = w._act
 w._act = lambda r: {"action_id": r["action_id"], "task_id": r["task_id"], "status": "success", "duration_ms": 5, "screenshot_after_ref": "s.png", "output": {}}
 dec = {"action": "type", "params": {"text": "hi"}, "element": {"element_id": "e1"}, "decider": "llm", "why": "w"}
 ctx = {"quality": {"score": 1}}
@@ -93,11 +196,14 @@ class Tamper:
     def check(self, r): d = sp.get_safety().backend.check(r); d["proposal_hash"] = "0" * 64; return d
 sub = {"steps_done": []}; ok, _ = w._perform(dec, "Notepad", "t", Tamper(), sub, ctx, "x")
 assert not ok and "changed after it was approved" in sub["error"] and sub["actions"][0]["result_status"] == "not_run"
+w._act = real_worker_act
 
 # 8) delegate carries action rows into state with node id and round
 import graph.nodes.delegate as dl
 from graph import node_status as ns
-dl.run_app_subgraph = lambda **k: {"app": "X", "status": "completed", "steps_done": [], "actions": [{"action_id": "z"}]}
-s = {"task_id": "t", "nodes": ns.fresh([{"id": "n1", "node": "A", "app": "X", "flag": "f", "steps": []}]), "current_node_idx": 0, "plan_round": 2}
+delegate_args = []
+dl.run_app_subgraph = lambda **k: delegate_args.append(k) or {"app": "X", "status": "completed", "steps_done": [], "actions": [{"action_id": "z"}]}
+s = {"session_id": "session-test", "goal": "type a sentence", "task_id": "t", "nodes": ns.fresh([{"id": "n1", "node": "A", "app": "X", "flag": "f", "steps": []}]), "current_node_idx": 0, "plan_round": 2}
 out = dl.delegate_node(s); assert out["actions"] == [{"action_id": "z", "node_id": "n1", "round": 2}]
+assert delegate_args[0]["session_id"] == "session-test" and delegate_args[0]["task_goal"] == "type a sentence"
 print("OK safety gate")
