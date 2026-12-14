@@ -21,6 +21,8 @@ def route_after_director(s):
 
 def route_after_plan_check(s):
     status = s.get("status", "")
+    if status == "failed":
+        return "end"
     if status == "delegating":
         return "delegate"         # plan matches the request
     if status == "replan":
@@ -38,6 +40,8 @@ def route_after_verify(s):
         return "delegate"         # next plan node
     if status == "verified":
         return "finalize"         # all flags held
+    if status == "failed":
+        return "finalize"         # provider/runtime failure is terminal; never replan or dispatch more actions
     if status == "replan":
         return "director"         # flag failed -> Brain replans (bounded)
     return "escalate"             # unreadable / exhausted / unknown
@@ -84,7 +88,7 @@ def build_graph(checkpointer: str = "memory"):
     b.set_entry_point("director")
     b.add_conditional_edges("director", route_after_director, {"plan_check": "plan_check", "escalate": "escalate", "end": END})
     b.add_conditional_edges("plan_check", route_after_plan_check,
-                            {"delegate": "delegate", "director": "director", "escalate": "escalate"})
+                            {"delegate": "delegate", "director": "director", "escalate": "escalate", "end": END})
     b.add_conditional_edges("delegate", route_after_delegate, {"verify_step": "verify_step"})
     b.add_conditional_edges("verify_step", route_after_verify,
                             {"delegate": "delegate", "director": "director",

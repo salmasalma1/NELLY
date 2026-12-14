@@ -168,6 +168,10 @@ def to_tool_call(req: dict):
         args = {"name": app.strip()}
     else:
         args = {}
+    if os.getenv("NELLY_MOCK_LIVE_PROFILE", "").strip().lower() == "restricted_mock_live":
+        args["_nelly_restricted_mock_live"] = True
+        args["_nelly_session_id"] = str(req.get("session_id") or "")
+        args["_nelly_task_id"] = str(req.get("task_id") or "")
     try:
         call = ToolCall(call_id=str(req["action_id"]), tool=tool, args=args,
                         target_element_id=req.get("target_element_id"))
@@ -250,6 +254,13 @@ def execute(req: dict) -> dict:
     observation, rejected = _observation(req)
     if rejected:
         return _result(req, "failed", t0, dry, reject_code=rejected[0], error=rejected[1])
+    restricted = os.getenv("NELLY_MOCK_LIVE_PROFILE", "").strip().lower() == "restricted_mock_live"
+    if restricted and call.tool != "open_app":
+        from execution import notepad_scope
+        ctx = req.get("execution_context") if isinstance(req.get("execution_context"), dict) else {}
+        ok, why, _kind = notepad_scope.verify_window(str(req.get("session_id") or ""), ctx.get("window"))
+        if not ok:
+            return _result(req, "blocked", t0, dry, reject_code="notepad_scope", error=why)
     if call.target_element_id:
         # F1: the target must lie inside the named app's window (product guard, also for direct callers)
         from vision.target_guard import REASON, check_target                     # noqa: PLC0415
@@ -262,7 +273,18 @@ def execute(req: dict) -> dict:
         if not inside:
             return _result(req, "blocked", t0, dry, reject_code=REASON, error=why_not)
     try:
-        res = _executor(dry).execute(call, observation=observation, stop=_ControlStop(), app=app)
+        executor = _executor(dry)
+        res = executor.execute(call, observation=observation, stop=_ControlStop(), app=app)
     except Exception as e:                                                    # noqa: BLE001
         return _result(req, "failed", t0, dry, reject_code="executor_error", error=f"{type(e).__name__}: {e}")
-    return from_action_result(req, res, t0, dry)
+    result = from_action_result(req, res, t0, dry)
+    if restricted and call.tool == "open_app" and result.get("status") == "success" and not dry:
+        from execution import notepad_scope
+        note = (getattr(executor, "log", [])[-1] or {}).get("note", "")
+        ok, why = notepad_scope.bind_foreground(str(req.get("session_id") or ""), newly_launched=note.startswith("launched"))
+        if not ok:
+            result.update(status="failed", reject_code="notepad_bind_failed", error=why)
+    if restricted and not dry:
+        from execution import notepad_scope
+        notepad_scope.record_success(req, execution_ok=result.get("status") == "success")
+    return result

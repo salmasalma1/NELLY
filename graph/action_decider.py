@@ -103,6 +103,12 @@ def decide_action(step: str, app: str, node: str, ctx: dict, flag: str = None) -
             f"Screen:\n{to_prompt(ctx)}")
     try:
         out = llm.chat_json(SYSTEM, user)
+    except llm.LLMError as e:
+        status = {"rate_limit": "provider_rate_limited", "auth": "provider_auth_error",
+                  "timeout": "provider_unavailable", "connection": "provider_unavailable",
+                  "status": "provider_unavailable"}.get(e.kind, "worker_failed")
+        return {"status": "provider_failure", "failure": {"kind": e.kind, "status": status,
+                "status_code": e.status_code, "retry_after_seconds": e.retry_after_seconds}, "why": str(e)}
     except Exception as e:                                    # noqa: BLE001
         return {"status": "unresolved", "why": f"decider_error: {type(e).__name__}: {e}"}
     return _from_model(out, ctx, target=step)
@@ -330,6 +336,12 @@ def decide_next(app: str, node: str, flag: str, hints: list, history: list, ctx:
             f"Keyboard shortcuts:\n{shortcuts_for(app)}\n\nScreen now:\n{screen}")
     try:
         out = llm.chat_json(SYSTEM_LOOP, user)
+    except llm.LLMError as e:
+        status = {"rate_limit": "provider_rate_limited", "auth": "provider_auth_error",
+                  "timeout": "provider_unavailable", "connection": "provider_unavailable",
+                  "status": "provider_unavailable"}.get(e.kind, "worker_failed")
+        return {"status": "provider_failure", "failure": {"kind": e.kind, "status": status,
+                "status_code": e.status_code, "retry_after_seconds": e.retry_after_seconds}, "why": str(e)}
     except Exception as e:                                    # noqa: BLE001
         return {"status": "unresolved", "why": f"decider_error: {type(e).__name__}: {e}"}
     if other:

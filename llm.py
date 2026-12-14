@@ -5,6 +5,8 @@ Used by the action decider and the plan check (reasoning.py keeps its own call f
 import json
 import os
 import re
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 
 try:
     from dotenv import load_dotenv
@@ -20,9 +22,31 @@ class LLMUnavailable(RuntimeError):
 class LLMError(RuntimeError):
     """The provider answered with an error or could not be reached. The message names the kind and the provider host;
     it never contains the key (the provider's own text, which may echo it, is not used)."""
-    def __init__(self, kind: str, message: str):
+    def __init__(self, kind: str, message: str | None = None, *, status_code=None, retry_after_seconds=None):
+        if message is None:  # retain the original one-argument RuntimeError constructor for callers/tests
+            message, kind = kind, "status"
         super().__init__(message)
         self.kind = kind
+        self.status_code = status_code
+        self.retry_after_seconds = retry_after_seconds
+
+
+def _retry_after(exc):
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", {}) or {}
+    raw = headers.get("retry-after") or headers.get("Retry-After")
+    if not raw:
+        return None
+    try:
+        return max(0, min(86400, int(float(raw))))
+    except (TypeError, ValueError):
+        try:
+            when = parsedate_to_datetime(str(raw))
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+            return max(0, min(86400, int((when - datetime.now(timezone.utc)).total_seconds())))
+        except (TypeError, ValueError, OverflowError):
+            return None
 
 
 DEFAULT_TIMEOUT_S = 60.0
@@ -60,9 +84,10 @@ def _as_llm_error(exc: Exception, base_url: str):
     host = _host(base_url)
     status = getattr(exc, "status_code", None)
     if isinstance(exc, openai.AuthenticationError):
-        return LLMError("auth", f"LLM: provider rejected the key ({status or 401}) at {host}")
+        return LLMError("auth", f"LLM: provider rejected the key ({status or 401}) at {host}", status_code=status or 401)
     if isinstance(exc, openai.RateLimitError):
-        return LLMError("rate_limit", f"LLM: provider rate limit ({status or 429}) at {host}; try again later")
+        return LLMError("rate_limit", f"LLM: provider rate limit ({status or 429}) at {host}; try again later",
+                         status_code=status or 429, retry_after_seconds=_retry_after(exc))
     if isinstance(exc, openai.APITimeoutError):
         return LLMError("timeout", f"LLM: {host} did not answer within {llm_timeout():.0f} s (NELLY_LLM_TIMEOUT)")
     if isinstance(exc, openai.APIConnectionError):

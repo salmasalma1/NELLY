@@ -37,6 +37,8 @@ def check_plan(goal: str, nodes: list) -> dict:
     except llm.LLMUnavailable:
         return {"ok": True, "method": "skipped", "reason": "no_model_plan_not_checked",
                 "missing": [], "extra": []}
+    except llm.LLMError:
+        raise
     except Exception as e:                                    # noqa: BLE001
         why = f"plan_check_error:{type(e).__name__}: {str(e)[:200]}"
         print(f"[plan] check SKIPPED, the plan runs unchecked ({why})")
@@ -49,7 +51,15 @@ def check_plan(goal: str, nodes: list) -> dict:
 
 
 def plan_check_node(state: AgentState) -> dict:
-    verdict = check_plan(state.get("goal", ""), state.get("nodes") or [])
+    try:
+        verdict = check_plan(state.get("goal", ""), state.get("nodes") or [])
+    except llm.LLMError as e:
+        status = {"rate_limit": "provider_rate_limited", "auth": "provider_auth_error",
+                  "timeout": "provider_unavailable", "connection": "provider_unavailable"}.get(e.kind, "provider_unavailable")
+        return {"status": "failed", "task_outcome": status,
+                "provider_failure": {"kind": e.kind, "status": status, "status_code": e.status_code,
+                                     "retry_after_seconds": e.retry_after_seconds},
+                "retry_after_seconds": e.retry_after_seconds, "error": str(e)}
     if verdict["ok"]:
         return {"status": "delegating", "plan_verdict": verdict}
 

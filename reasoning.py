@@ -32,9 +32,10 @@ def clean_question(q) -> str:
 
 class PlanError(Exception):
     """No usable plan. `clarify` is set when the model needs an answer from the user."""
-    def __init__(self, msg: str, clarify: Optional[str] = None):
+    def __init__(self, msg: str, clarify: Optional[str] = None, *, provider_failure=None):
         super().__init__(msg)
         self.clarify = clarify
+        self.provider_failure = provider_failure
 
 
 SYSTEM = """You are the planner of NELLY, an agent that operates a Windows PC through its screen for people who
@@ -288,7 +289,13 @@ class QwenProvider(StrategyProvider):
             except llm.LLMUnavailable as e:
                 raise PlanError(f"planner has no model: {e}") from e
             except llm.LLMError as e:                         # 401 / 429 / timeout / unreachable: end clearly
-                raise PlanError(f"planner cannot use the model: {e}") from None
+                failure = {"kind": e.kind, "status": {"rate_limit": "provider_rate_limited",
+                            "auth": "provider_auth_error", "timeout": "provider_unavailable",
+                            "connection": "provider_unavailable", "status": "provider_unavailable"}.get(
+                                e.kind, "planner_failed"),
+                           "retry_after_seconds": e.retry_after_seconds,
+                           "status_code": e.status_code}
+                raise PlanError(f"planner cannot use the model: {e}", provider_failure=failure) from None
             except ValueError as e:                           # not JSON
                 problems = [str(e)]
                 continue

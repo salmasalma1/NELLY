@@ -33,9 +33,22 @@ T = {
         "nodes": "Sub-goals",
         "ask": "{q}",
         "retry_q": "The task stopped: {why}. Retry, skip this step, or take over?",
+        "provider_rate_limited": "Planning paused because the AI provider reached its request limit. The task is preserved and is not marked complete. Retry after the provider recovers.",
         "unknown": "unknown",
     },
 }
+
+
+T["ar"]["provider_rate_limited"] = "التخطيط متوقف مؤقتًا لأن مزود الذكاء الاصطناعي وصل لحد الطلبات المسموح. المهمة محفوظة ولم يتم اعتبارها مكتملة. جرّب إعادة المحاولة بعد استعادة الاتصال."
+T["en"]["provider_rate_limited"] = "Planning paused because the AI provider reached its request limit. The task is preserved and is not marked complete. Retry after the provider recovers."
+T["ar"]["provider_unavailable"] = "مهمة نيللي متوقفة لأن مزود الذكاء الاصطناعي غير متاح حاليًا. لم يتم اعتبار المهمة مكتملة."
+T["en"]["provider_unavailable"] = "NELLY stopped because the AI provider is unavailable. The task was not marked complete."
+T["ar"]["provider_auth_error"] = "مهمة نيللي متوقفة لأن مزود الذكاء الاصطناعي رفض بيانات الدخول. لم يتم تنفيذ خطوات إضافية."
+T["en"]["provider_auth_error"] = "NELLY stopped because the AI provider rejected its credentials. No further steps were run."
+T["ar"]["planner_failed"] = "نيللي لم تستطع إعداد خطة للمهمة، ولم يتم اعتبارها مكتملة."
+T["en"]["planner_failed"] = "NELLY could not produce a task plan. The task was not marked complete."
+T["ar"]["worker_failed"] = "نيللي أوقفت التنفيذ بسبب خطأ داخلي. لم يتم اعتبار المهمة مكتملة."
+T["en"]["worker_failed"] = "NELLY stopped because the worker failed. The task was not marked complete."
 
 
 def _question(t: dict, why: str) -> str:
@@ -68,6 +81,9 @@ def final_report(state: dict) -> dict:
     esc = state.get("escalation") or {}
     why = esc.get("reason") or state.get("escalation_reason") or state.get("error") or t["unknown"]
     key = status if status in t else "incomplete"
+    outcome = state.get("task_outcome") or (state.get("provider_failure") or {}).get("status")
+    if outcome in t:
+        key = outcome
     on_screen = status == "completed" and screen_checked(state)
     if status == "completed" and not on_screen:
         key = "completed_structural"                  # never claim a screen check that did not happen
@@ -80,6 +96,7 @@ def final_report(state: dict) -> dict:
         headline = t["escalated_ask"]                 # the reason is in the question; say it once, not twice
     return {
         "status": status,
+        "outcome": outcome or status,
         "headline": headline,
         "language": lang,
         "checked_on_screen": on_screen,

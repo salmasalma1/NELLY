@@ -9,14 +9,18 @@ from graph import control, node_status as ns
 import graph.nodes.delegate as dl
 from graph.nodes.verify import verify_step_node, finalize_node
 
-# 1) the request: language, whitespace, empty, voice is honestly not there
+# 1) the request: language, whitespace, empty, and configured ASR boundary
 assert detect_language("افتح النوت باد واكتب ملاحظة") == "ar" and detect_language("open notepad") == "en" and detect_language("") == "en"
 t = normalize_task("  open   notepad \n now ", session_id="s1"); assert t["goal"] == "open notepad now" and t["language"] == "en" and t["session_id"] == "s1" and t["task_source"] == "text"
 for bad in ("", "   ", None):
     try: normalize_task(bad); raise SystemExit("empty task accepted")
     except ValueError: pass
-try: transcribe("x.wav"); raise SystemExit("voice must refuse")
-except NotImplementedError: pass
+from gateway import voice_io
+_voice_asr = voice_io.QwenCleoASR
+_voice_event = {"event_type": "user.transcript", "schema_version": "1.0", "status": "ok"}
+voice_io.QwenCleoASR = lambda: types.SimpleNamespace(transcribe=lambda path: _voice_event if path == "x.wav" else None)
+assert transcribe("x.wav") is _voice_event
+voice_io.QwenCleoASR = _voice_asr
 
 # 2) commands: only a message that is JUST the command
 for w in ("stop", "Stop.", "وقف!", "الغي", "  cancel "): assert S.parse_command(w) == "cancel", w

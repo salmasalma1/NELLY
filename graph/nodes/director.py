@@ -42,9 +42,13 @@ def _renumber(nodes: list) -> list:
 def _plan_failed(e: PlanError) -> dict:
     """No plan is better than a made-up one. A question for the user goes to escalate."""
     if e.clarify:
-        return {"status": "escalate", "requires_user": True,
+        return {"status": "escalate", "task_outcome": "needs_user_input", "requires_user": True,
                 "escalation_reason": f"need your input: {e.clarify}"}
-    return {"status": "failed", "error": str(e)}
+    if e.provider_failure:
+        return {"status": "failed", "provider_failure": e.provider_failure,
+                "task_outcome": e.provider_failure["status"], "retry_after_seconds": e.provider_failure.get("retry_after_seconds"),
+                "error": str(e)}
+    return {"status": "failed", "task_outcome": "planner_failed", "error": str(e)}
 
 
 def director_node(state: AgentState) -> dict:

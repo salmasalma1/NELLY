@@ -70,6 +70,13 @@ for err, words in cases:
         assert words in msg, (words, msg)
         assert SECRET not in msg and SECRET not in repr(e), msg
         assert "llm.example.test" in msg, msg                        # the provider host helps; the key never
+retry_response = httpx.Response(429, request=REQ, headers={"retry-after": "12"})
+FakeClient.error = openai.RateLimitError("rate limited", response=retry_response, body={})
+try:
+    llm.chat_json("s", "u")
+    raise AssertionError("rate limit response did not fail")
+except llm.LLMError as e:
+    assert e.kind == "rate_limit" and e.status_code == 429 and e.retry_after_seconds == 12
 FakeClient.error = None
 assert llm.chat_json("s", "u") == {"ok": True}
 

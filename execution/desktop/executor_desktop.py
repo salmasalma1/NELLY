@@ -95,11 +95,32 @@ class DesktopExecutor:
                 raise Blocked("no_application", f"{call.tool} needs an application; none was given")
             if not apps.processes_for(app):  # CHANGED(orchestrator): unknown application -> refuse (same hole as no app)
                 raise Blocked("unknown_app", f"{app!r} is not a known application ({', '.join(apps.PROCESSES)})")
+            if call.args.get("_nelly_restricted_mock_live"):
+                # Do not let the ordinary focus recovery redirect input after a user focus change.
+                # The bridge already validated ownership; repeat the foreground check at the final
+                # executor boundary immediately before resolving/focusing the target.
+                seen = (observation or {}).get("window") or {}
+                from execution import notepad_scope
+                scoped, why, _kind = notepad_scope.verify_window(
+                    str(call.args.get("_nelly_session_id") or ""), seen)
+                if not scoped:
+                    raise Blocked("focus_changed", f"restricted Notepad scope changed: {why}")
+                fg = self.windows.foreground()
+                if not seen.get("hwnd") or not fg or int(fg.get("hwnd") or 0) != int(seen["hwnd"]):
+                    raise Blocked("focus_changed", "restricted Notepad target lost foreground; refusing to redirect input")
             point = None
-            self._focus(app, observation, pointer=call.target_element_id is not None)
+            self._focus(app, observation, pointer=call.target_element_id is not None,
+                        restricted=bool(call.args.get("_nelly_restricted_mock_live")))
             if call.target_element_id is not None:
                 point = self._resolve(observation, call.target_element_id)
             self._check_stop(stop)
+            self._still_in_front()
+            if call.args.get("_nelly_restricted_mock_live"):
+                from execution import notepad_scope
+                scoped, why, _kind = notepad_scope.verify_window(
+                    str(call.args.get("_nelly_session_id") or ""), (observation or {}).get("window"))
+                if not scoped:
+                    raise Blocked("focus_changed", f"restricted Notepad scope changed before input: {why}")
             sent = True  # CHANGED(orchestrator)
             self._act(call, point, stop)
             done = True  # CHANGED(orchestrator)
@@ -198,7 +219,8 @@ class DesktopExecutor:
                 return "launched, existing window brought to front"
         raise Blocked("focus_guard", f"{key} did not come to the front within {self.launch_timeout_s:.0f} s")
 
-    def _focus(self, app: str | None, observation: dict[str, Any] | None, *, pointer: bool) -> None:
+    def _focus(self, app: str | None, observation: dict[str, Any] | None, *, pointer: bool,
+               restricted: bool = False) -> None:
         """Require the foreground top-level window to match the window that was observed.
 
         Same-process windows are not interchangeable. Owned system dialogs are accepted only
@@ -215,6 +237,8 @@ class DesktopExecutor:
         seen = (observation or {}).get("window") or {}
         seen_proc = str(seen.get("process") or "").strip().lower()
         seen_hwnd = seen.get("hwnd")
+        if restricted and (not seen_hwnd or int(fg.get("hwnd") or 0) != int(seen_hwnd)):
+            raise Blocked("focus_changed", "restricted Notepad focus changed; refusing executor focus recovery")
         if seen_proc not in procs and not _hwnd_owner_process_matches(int(seen_hwnd or 0), procs):
             raise Blocked("focus_changed", f"the observation belongs to {seen_proc or 'an unknown process'}, not {app} or its owned dialog")
         if not seen_hwnd:

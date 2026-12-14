@@ -103,15 +103,24 @@ def _note_dry_run():
     print("            Steps are recorded as 'dry_run', never as 'success'.")
 
 
-def _build_request(decision: dict, app: str, task_id: str) -> dict:
+def _build_request(decision: dict, app: str, task_id: str, *, session_id: str = "", task_goal: str = "",
+                   ctx: dict | None = None) -> dict:
     """The ONE frozen ExecutionRequest. Safety sees exactly this; the executor runs exactly this."""
     element = decision.get("element") or {}
     risk, reversible = classify(decision["action"])      # static table; the real Safety may override
     destructive = destructive_reason(decision["action"], decision.get("params"),
                                      f"{element.get('text') or ''} {element.get('description') or ''}", app=app)
+    # Delete is ordinary text editing only after the restricted Notepad gate proves the
+    # exact authorized document window. It remains blocked in dialogs and all other apps.
+    if (os.getenv("NELLY_MOCK_LIVE_PROFILE", "").strip().lower() == "restricted_mock_live" and
+            app.strip().lower() == "notepad" and decision.get("action") == "press" and
+            any(str(k).lower() == "delete" for k in (decision.get("params") or {}).get("keys", []))):
+        destructive = ""
     req = {
         "action_id": str(uuid.uuid4()),
         "task_id": task_id,
+        "session_id": session_id,
+        "task_goal": task_goal,
         "risk_level": risk,
         "reversible": reversible,
         "action_type": decision["action"],
@@ -122,6 +131,11 @@ def _build_request(decision: dict, app: str, task_id: str) -> dict:
         "strategy": "vision_fallback",
         "observation_id": decision.get("observation_id"),
     }
+    ctx = ctx if isinstance(ctx, dict) else {}
+    obs = ctx.get("observation") if isinstance(ctx.get("observation"), dict) else {}
+    window = obs.get("window") if isinstance(obs.get("window"), dict) else ctx.get("window")
+    if isinstance(window, dict):
+        req["execution_context"] = {"window": dict(window), "target_element": dict(element)}
     if destructive:                                       # Safety asks every time, in every mode
         req["destructive"] = destructive
     return req
@@ -241,12 +255,12 @@ def _keyboard_focus_ok(app: str, task_id: str, sub_result: dict, ctx: dict):
     return False, f"keyboard focus is on {fg2!r}, not {app!r}: key press not sent"
 
 
-def _bring_app_forward(app: str, task_id: str, sub_result: dict, ctx: dict) -> None:
+def _bring_app_forward(app: str, task_id: str, sub_result: dict, ctx: dict, session_id: str = "", task_goal: str = "") -> None:
     """Best effort focus_window for the step's app, through the same Safety gate and executor as any action.
     It never raises and never clicks; if it is not approved or not executed, the next look simply fails again."""
     try:
         decision = {"action": "focus_window", "params": {}, "element": {}, "observation_id": ctx.get("screenshot_id")}
-        req = _build_request(decision, app, task_id)
+        req = _build_request(decision, app, task_id, session_id=session_id, task_goal=task_goal, ctx=ctx)
         verdict = normalize_decision(get_safety().check(req))
         if verdict["decision"] != APPROVED:
             return
@@ -281,7 +295,8 @@ def _focus_before_first_look(app: str, task_id: str, sub_result: dict) -> bool:
     return True
 
 
-def _perform(decision: dict, app: str, task_id: str, safety, sub_result: dict, ctx: dict, label: str):
+def _perform(decision: dict, app: str, task_id: str, safety, sub_result: dict, ctx: dict, label: str,
+             session_id: str = "", task_goal: str = ""):
     """
     SAFETY then ACT for one decided action, and record it.
     Returns (ok, exec_result). ok=False means the worker must stop: sub_result already says why.
@@ -305,7 +320,7 @@ def _perform(decision: dict, app: str, task_id: str, safety, sub_result: dict, c
             # stopping at once (the old behaviour: needs_regrounding with no reground_code, so no retry).
             sub_result["reground_code"] = "off_window"
         return False, None
-    req = _build_request(decision, app, task_id)
+    req = _build_request(decision, app, task_id, session_id=session_id, task_goal=task_goal, ctx=ctx)
 
     verdict = normalize_decision(safety.check(req))      # whatever it returns, only the frozen words count
     sub_result["last_safety_decision"] = verdict
@@ -453,7 +468,8 @@ def _sig(decision: dict) -> tuple:
             p.get("text"), tuple(p.get("keys") or ()), p.get("path"))
 
 
-def _run_loop(app, node, hints, task_id, screenshot, scenario, flag, max_actions) -> dict:
+def _run_loop(app, node, hints, task_id, screenshot, scenario, flag, max_actions,
+              session_id="", task_goal="") -> dict:
     """
     The worker as a mini-agent: look -> decide ONE action -> safety -> act -> look again,
     until the model says `finish`, the leash runs out, or it gets stuck.
@@ -503,6 +519,12 @@ def _run_loop(app, node, hints, task_id, screenshot, scenario, flag, max_actions
                                    screen_changed=screen_change(acted_on, seen_now))
             decision["observation_id"] = ctx.get("screenshot_id")
             _capture(task_id, node, app, ctx, decision, round(time.time() - t_decide, 1))
+            if decision.get("status") in {"provider_failure", "worker_failure"}:
+                sub_result["status"] = "provider_failed"
+                sub_result["error"] = decision.get("why", "LLM provider failed")
+                sub_result["provider_failure"] = decision.get("failure") or {}
+                sub_result["retryable"] = not bool(sub_result.get("actions"))
+                return sub_result
             if decision["status"] != "ok":
                 # Keep searching (bounded): tell the model what did not work, look again, let it try another way.
                 model_error = str(decision.get("why", "")).startswith("decider_error:")
@@ -554,7 +576,7 @@ def _run_loop(app, node, hints, task_id, screenshot, scenario, flag, max_actions
                 break
 
             ok, exec_result = _perform(decision, app, task_id, safety, sub_result, ctx,
-                                       f"{decision['action']}: {decision['why']}")
+                                       f"{decision['action']}: {decision['why']}", session_id, task_goal)
             if ok:
                 # chained key presses (type ... then enter): each one goes through the target guard, Safety and the
                 # executor like any action; the chain stops at the first one that is not done.
@@ -567,7 +589,7 @@ def _run_loop(app, node, hints, task_id, screenshot, scenario, flag, max_actions
                               "why": f"then after {decision['action']}", "decider": decision["decider"],
                               "observation_id": decision.get("observation_id")}
                     ok2, exec2 = _perform(follow, app, task_id, safety, sub_result, ctx,
-                                          f"press {'+'.join(step['keys'])}: then #{i + 1}")
+                                          f"press {'+'.join(step['keys'])}: then #{i + 1}", session_id, task_goal)
                     if not ok2:
                         return sub_result
                     exec_result = exec2
@@ -590,7 +612,7 @@ def _run_loop(app, node, hints, task_id, screenshot, scenario, flag, max_actions
     return sub_result
 
 
-def _run_steps(app, node, steps, task_id, screenshot, scenario, flag) -> dict:
+def _run_steps(app, node, steps, task_id, screenshot, scenario, flag, session_id="", task_goal="") -> dict:
     """No model: one action per step (the old behaviour, legacy prefix parser), with the same bounded re-look."""
     sub_result = {"app": app, "node": node, "status": "running", "steps_done": [], "mode": "steps"}
     safety = get_safety()
@@ -606,12 +628,18 @@ def _run_steps(app, node, steps, task_id, screenshot, scenario, flag) -> dict:
                 return sub_result
             decision = decide_action(step, app, node, ctx, flag=flag)
             decision["observation_id"] = ctx.get("screenshot_id")
+            if decision.get("status") in {"provider_failure", "worker_failure"}:
+                sub_result["status"] = "provider_failed"
+                sub_result["error"] = decision.get("why", "LLM provider failed")
+                sub_result["provider_failure"] = decision.get("failure") or {}
+                sub_result["retryable"] = not bool(sub_result.get("actions"))
+                return sub_result
             if decision["status"] != "ok":
                 sub_result["status"] = "needs_regrounding"
                 sub_result["error"] = f"step_not_resolved: {step!r} ({decision['why']})"
                 sub_result["ungrounded_step"] = step
                 return sub_result
-            ok, _ = _perform(decision, app, task_id, safety, sub_result, ctx, step)
+            ok, _ = _perform(decision, app, task_id, safety, sub_result, ctx, step, session_id, task_goal)
             if ok:
                 break
             if _relook(sub_result, relooks):
@@ -624,16 +652,17 @@ def _run_steps(app, node, steps, task_id, screenshot, scenario, flag) -> dict:
 
 def run_app_subgraph(app: str, node: str, steps: list, task_id: str,
                      screenshot=None, scenario: str = None, flag: str = None,
-                     max_actions: int = None) -> dict:
+                     max_actions: int = None, session_id: str = "", task_goal: str = "") -> dict:
     """`steps` are HINTS written by the planner. With a model the worker loops on the live screen;
     without one it falls back to one action per step."""
     if isinstance(steps, str):   # guard: a bare string must not be iterated char-by-char
         steps = [steps]
     use_loop = llm.available() and os.getenv("NELLY_ACTION_DECIDER", "").lower() != "legacy"
     if use_loop:
-        res = _run_loop(app, node, steps, task_id, screenshot, scenario, flag, max_actions or MAX_ACTIONS)
+        res = _run_loop(app, node, steps, task_id, screenshot, scenario, flag, max_actions or MAX_ACTIONS,
+                        session_id, task_goal)
     else:
-        res = _run_steps(app, node, steps, task_id, screenshot, scenario, flag)
+        res = _run_steps(app, node, steps, task_id, screenshot, scenario, flag, session_id, task_goal)
     if res.get("status") not in ("completed", "dry_run"):
         # The reason must be visible where the person is looking (it used to show only in the saved trace).
         print(f"[worker] {app}: stopped with status {res.get('status')}: {str(res.get('error') or 'no error text')[:240]}")

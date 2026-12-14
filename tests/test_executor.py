@@ -55,6 +55,8 @@ def boom(x, y): raise PG.FailSafeException()
 pg.click = boom; r = X.execute(req()); assert r["status"] == "cancelled" and control.cancelled(); control.reset()
 
 # worker: a stale refusal becomes needs_regrounding (look again), not a failure
+# This worker test uses MockSafety and a fake executor, so keep the graph in DRY RUN.
+os.environ["NELLY_DRY_RUN"] = "1"
 import graph.subgraphs.app_subgraph as A
 from graph.subgraphs.app_subgraph import _perform
 from graph.safety_port import get_safety, reset; reset()
