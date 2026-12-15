@@ -25,7 +25,8 @@
         "partial",
         "blocked",
         "cancelled",
-        "awaiting_confirmation"
+        "awaiting_confirmation",
+        "unexecuted"
       ]
     },
     "verification_status": {
@@ -58,6 +59,15 @@
         "string",
         "null"
       ]
+    },
+    "reject_code": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "evidence": {
+      "type": "object"
     }
   },
   "additionalProperties": false
