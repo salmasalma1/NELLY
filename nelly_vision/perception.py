@@ -46,9 +46,14 @@ LOW_OCR = 0.7            # OCR lines below this are re-read by the VLM (when it 
 MAX_GROUND_SHARE = 0.25  # grounding boxes bigger than this share of the window are rejected
 
 
-def parallel_vision() -> bool:
-    """NELLY_PARALLEL_VISION: unset / anything but 0, off, false, no -> OCR runs beside the detector."""
-    return os.getenv("NELLY_PARALLEL_VISION", "1").strip().lower() not in ("0", "off", "false", "no")
+def parallel_vision(device=None) -> bool:
+    """NELLY_PARALLEL_VISION: 0 / off / false / no -> one after the other; any other value -> OCR runs beside
+    the detector. Unset -> on for a CPU detector, off for a CUDA one: on one GPU the two models compete
+    (GTX 1050 Ti: detect 0.25 s -> 0.85 s and a slower look when parallel, issue #105)."""
+    value = os.getenv("NELLY_PARALLEL_VISION", "").strip().lower()
+    if value:
+        return value not in ("0", "off", "false", "no")
+    return not str(device or "").lower().startswith("cuda")
 
 
 @dataclass
@@ -383,8 +388,15 @@ class Perceiver:
             layers_attempted.extend(["omniparser", "ocr"])
             # OCR starts first on its own long-lived thread and runs WHILE the detector runs here (both libraries
             # release the GIL; measured 23.3 s -> 13.7 s per look on CPU). NELLY_PARALLEL_VISION=0: one after the other.
-            ocr_future = self._ocr_pool().submit(self._read_ocr, img) if parallel_vision() else None
+            # A detector on CUDA runs them one after the other unless NELLY_PARALLEL_VISION is set (see parallel_vision).
             dets = []
+            detector = None
+            try:
+                detector = self.detector
+            except Exception:
+                pass                                   # the same error is raised and recorded again below
+            ocr_future = (self._ocr_pool().submit(self._read_ocr, img)
+                          if parallel_vision(getattr(detector, "device", None)) else None)
             t = time.perf_counter()
             try:
                 detector = self.detector

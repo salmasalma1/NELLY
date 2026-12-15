@@ -114,4 +114,22 @@ ocr = SlowOcr()
 obs, wall = look(Perceiver(detector=SlowDetector(), ocr=ocr))
 assert wall >= DELAY * 2 and ocr.threads == {threading.get_ident()} and "detect_ocr_wall" not in obs.timings_ms
 os.environ.pop("NELLY_PARALLEL_VISION")
+
+# a detector on CUDA: unset -> one after the other (both models on one GPU slow each other, #105)
+from nelly_vision.perception import parallel_vision    # noqa: E402
+assert parallel_vision(None) and parallel_vision("cpu") and not parallel_vision("cuda") and not parallel_vision("cuda:0")
+cuda_det = SlowDetector()
+cuda_det.device = "cuda"
+ocr = SlowOcr()
+obs, wall = look(Perceiver(detector=cuda_det, ocr=ocr))
+assert wall >= DELAY * 2 and ocr.threads == {threading.get_ident()} and "detect_ocr_wall" not in obs.timings_ms
+
+# ...but an explicit NELLY_PARALLEL_VISION=1 still runs them side by side on CUDA
+os.environ["NELLY_PARALLEL_VISION"] = "1"
+assert parallel_vision("cuda")
+cuda_det = SlowDetector()
+cuda_det.device = "cuda"
+obs, wall = look(Perceiver(detector=cuda_det, ocr=SlowOcr()))
+assert wall < DELAY * 2 and "detect_ocr_wall" in obs.timings_ms
+os.environ.pop("NELLY_PARALLEL_VISION")
 print("ok")
