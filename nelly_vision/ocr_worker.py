@@ -115,6 +115,7 @@ def _default_engine(languages: tuple[str, ...], device: str, model_cache: Path):
     os.environ["MODELSCOPE_OFFLINE"] = "1"
     _validate_models(languages, model_cache)
     _block_network()
+    _add_cudnn_to_path()
     import paddle
     if not paddle.device.is_compiled_with_cuda():
         raise RuntimeError("OCR worker requested CUDA, but installed Paddle has no CUDA support")
@@ -162,6 +163,38 @@ def _validate_models(languages: tuple[str, ...], cache: Path) -> None:
                 failures.append(f"cannot inspect model file {path}: {exc}")
     if failures:
         raise OfflineModelError("offline OCR model preflight failed: " + "; ".join(failures))
+
+
+def _add_cudnn_to_path() -> list[str]:
+    """Put the pip cuDNN DLL folder on PATH before Paddle loads (Windows only).
+
+    Paddle loads cudnn64_9.dll by name, and this worker never imports torch, so
+    torch\\lib's copy is not available. Without this, a missing or renamed
+    nvidia\\cudnn\\bin fails the first read with error 126. ``bin_backup`` is also
+    accepted because that folder has been renamed before to avoid an in-process
+    torch/paddle cuDNN clash. Returns the folders added.
+    """
+    if sys.platform != "win32":
+        return []
+    import importlib.util
+    try:
+        spec = importlib.util.find_spec("nvidia.cudnn")
+    except (ImportError, ValueError):
+        spec = None
+    roots = list(spec.submodule_search_locations or []) if spec else []
+    added = []
+    path_parts = os.environ.get("PATH", "").split(os.pathsep)
+    for root in roots:
+        for name in ("bin", "bin_backup"):
+            folder = Path(root) / name
+            if (folder / "cudnn64_9.dll").is_file() and str(folder) not in path_parts:
+                added.append(str(folder))
+    if added:
+        os.environ["PATH"] = os.pathsep.join(added + path_parts)
+        logging.info("OCR worker added cuDNN folder(s) to PATH: %s", added)
+    else:
+        logging.warning("OCR worker found no pip cuDNN folder (nvidia/cudnn/bin); relying on PATH")
+    return added
 
 
 def _block_network() -> None:
