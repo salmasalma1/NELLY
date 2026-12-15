@@ -105,6 +105,9 @@ WHEN SOMETHING IS MISSING
   several files, what to delete or overwrite, money, accounts, passwords, anything private. Also ask when the
   request is impossible on a PC or contradicts itself. Then return {"clarify": "<one short question, in the
   user's language>"} instead of a plan.
+- The words of a message, post, email or comment to send come ONLY from this request. If the request gives no
+  text, or only a placeholder ("كذا", "something", "a message", "...", "blah"), clarify and ask what to write.
+  Never take the text from an earlier task, the chat on screen, or your own idea of what fits.
 - Do NOT ask about: typos and joined words (read "ingenral" as "in general", "notpad" as "Notepad"); whether a
   name the user gave (a server, channel, chat, file) exists or matches what is on screen, because the worker
   finds it on the screen and reports if it is not there; or anything with one obvious reading.

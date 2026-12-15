@@ -91,7 +91,36 @@ def _shot(pg, req):
         return None
 
 
+def _layout_free(pg) -> bool:
+    """True = type and press through execution/win_input.py: Unicode characters and fixed key codes, right in ANY
+    keyboard layout. pyautogui's own typing breaks with an Arabic layout (letters -> nothing, only spaces arrive;
+    Ctrl+V and Ctrl+K never reach the app). Only for the real pyautogui on Windows (a fake one in a test keeps its
+    calls). NELLY_LAYOUT_FREE_KEYS=0 goes back to pyautogui's typing."""
+    if os.getenv("NELLY_LAYOUT_FREE_KEYS", "1").strip().lower() in ("0", "off", "false", "no"):
+        return False
+    from execution import win_input                        # noqa: PLC0415
+    return win_input.available() and getattr(pg, "__name__", "") == "pyautogui"
+
+
+def _press_keys(pg, keys: list):
+    if _layout_free(pg):
+        from execution import win_input                    # noqa: PLC0415
+        getattr(pg, "failSafeCheck", lambda: None)()
+        win_input.press_keys(keys)
+        time.sleep(PAUSE_S)
+        return
+    pg.hotkey(*keys) if len(keys) > 1 else pg.press(keys[0])
+
+
 def _type_text(pg, text: str):
+    if _layout_free(pg):
+        from execution import win_input                    # noqa: PLC0415
+        try:
+            win_input.type_text(text, should_stop=control.cancelled,
+                                failsafe=getattr(pg, "failSafeCheck", lambda: None))
+        except win_input.InputError as e:
+            return str(e)
+        return None
     if text.isascii():
         pg.write(text, interval=0.02)
         return None
@@ -236,10 +265,12 @@ def execute(req: dict) -> dict:
             keys = params.get("keys") or []
             if not keys:
                 return _result(req, "failed", t0, "press without keys", reject_code="bad_request")
-            pg.hotkey(*keys) if len(keys) > 1 else pg.press(keys[0])
+            _press_keys(pg, keys)
     except pg.FailSafeException:
         control.cancel()                                   # corner failsafe = stop the whole run
         return _result(req, "cancelled", t0, "failsafe: mouse moved to a screen corner")
+    except InterruptedError:                               # the stop switch, between chunks of typed text
+        return _result(req, "cancelled", t0, "stopped while typing")
     except Exception as e:                                 # noqa: BLE001
         return _result(req, "failed", t0, f"{type(e).__name__}: {e}", reject_code="executor_error")
 

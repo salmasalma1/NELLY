@@ -26,16 +26,19 @@ def _warn(msg: str):
 # --------------------------------------------------------------------------
 def _store():
     import importlib
-    errs = []
+    errs, missing = [], True
     for name in STORE_MODULES:
         try:
             return importlib.import_module(name)
         except Exception as e:                                    # noqa: BLE001
             errs.append(f"{name}: {type(e).__name__}: {e}")
+            # simply not installed (the module itself is absent), as opposed to a store that is broken
+            missing &= isinstance(e, ModuleNotFoundError) and name.split(".")[0] == (e.name or "").split(".")[0]
     msg = "checkpoint store not importable -> using the local SHIM, not the team DB. " + " | ".join(errs)
     if os.getenv("NELLY_REQUIRE_STORE") == "1":                   # no silent fallback in real runs
         raise RuntimeError(msg)
-    _warn(msg)
+    # Not installed is the normal local setup: one short line. A store that exists but fails keeps the details.
+    _warn("team checkpoint store not installed -> local SHIM (set NELLY_REQUIRE_STORE=1 to forbid)" if missing else msg)
     return None
 
 
