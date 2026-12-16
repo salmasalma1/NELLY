@@ -159,22 +159,13 @@ _EFFORT = [""]                                          # --effort; "" = provide
 
 
 def real_call(model, messages, temperature):
-    """One call -> {text, seconds, finish, reasoning_tokens, completion_tokens}. Some reasoning models refuse a
-    temperature: on HTTP 400 the call is tried once more without it."""
-    import openai
+    """One call -> {text, seconds, finish, reasoning_tokens, completion_tokens}. Same parameters and same handling of
+    refused ones as the agent (llm.create_chat); the time includes a refused first try, as it does in the agent."""
     client = _client()
-    extra = {"max_tokens": llm.llm_max_tokens()} if llm.llm_max_tokens() else {}
-    effort = llm.reasoning_effort(_EFFORT[0])
-    if effort:
-        extra["reasoning_effort"] = effort
     t = time.time()
     try:
-        try:
-            r = client.chat.completions.create(model=model, messages=messages, temperature=temperature, **extra)
-        except openai.BadRequestError:
-            t = time.time()
-            extra.pop("reasoning_effort", None)       # refused: try without effort and temperature
-            r = client.chat.completions.create(model=model, messages=messages, **extra)
+        r, _used = llm.create_chat(client, model, messages, llm.provider_settings()["base_url"], temperature,
+                                   llm.reasoning_effort(_EFFORT[0]))
     except Exception as e:                                   # noqa: BLE001
         err = llm._as_llm_error(e, llm.provider_settings()["base_url"])
         if err is None:
@@ -183,8 +174,8 @@ def real_call(model, messages, temperature):
     secs = time.time() - t
     u = getattr(r, "usage", None)
     det = getattr(u, "completion_tokens_details", None) if u else None
-    return {"text": (r.choices[0].message.content or "").strip(), "seconds": secs,
-            "finish": r.choices[0].finish_reason, "completion_tokens": getattr(u, "completion_tokens", None),
+    return {"text": llm.answer_text(r), "seconds": secs,
+            "finish": r.choices[0].finish_reason if r.choices else None, "completion_tokens": getattr(u, "completion_tokens", None),
             "reasoning_tokens": getattr(det, "reasoning_tokens", None) if det else None}
 
 

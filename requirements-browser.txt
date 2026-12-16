@@ -1,0 +1,5 @@
+# Optional: only for the Playwright backend (NELLY_PLAYWRIGHT=1). Nothing here is needed by the desktop executor.
+#   pip install -r requirements-browser.txt
+#   python -m playwright install chromium        # NELLY's own browser, about 200 MB, separate from your Chrome
+# Or skip that download and use the Edge that Windows already has: NELLY_BROWSER_CHANNEL=msedge
+playwright==1.66.0

@@ -85,6 +85,34 @@
     },
     "destructive": {
       "type": "string"
+    },
+    "browser": {
+      "type": "object",
+      "description": "Facts read from the page by code (never from the model); required for strategy browser_adapter.",
+      "required": [
+        "site",
+        "effect",
+        "why"
+      ],
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "effect": {
+          "type": "string",
+          "enum": [
+            "read",
+            "input",
+            "unknown",
+            "consequential",
+            "secret"
+          ]
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false

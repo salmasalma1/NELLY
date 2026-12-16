@@ -1,53 +1,21 @@
-# Runtime requirements of the vision package (nelly_vision + contracts, ScreenObservation 0.4):
-# screen capture, Windows UI Automation, the YOLOv9 TorchScript detector and PaddleOCR.
-# Python 3.10-3.13 (paddlepaddle has no 3.14 wheels). Pins = versions installed and tested in .venv.
+# Vision on the CPU: the default, for every machine. This is what requirements.txt installs.
+#     pip install -r requirements-vision.txt
 #
-# Model weights are NOT installed by pip. Put the detector file somewhere local and set
-#   NELLY_OMNIPARSER_V3_WEIGHTS=<path to best.pt>
+# Screen capture, Windows UI Automation, the YOLOv9 TorchScript detector and PaddleOCR (nelly_vision + contracts,
+# ScreenObservation 0.4). Python 3.11 to 3.13: torch 2.15 and numpy 2.3.5 need 3.11, paddlepaddle has no 3.14 build.
+# Model weights are NOT installed by pip: set NELLY_OMNIPARSER_V3_WEIGHTS=<path to best.pt>.
 #
-# CPU builds are the default (PyPI torch wheels for Windows are CPU builds).
-# GPU (NVIDIA), only if you want it. Install this file first, then swap the builds. Torch and Paddle must use the
-# SAME CUDA (12.6) and the SAME cuDNN, or Windows cannot load both in one process (WinError 127).
-# torch 2.15.0 has no CUDA wheel for Windows; pick the set for your card (nvidia-smi --query-gpu=name,compute_cap --format=csv):
-#
-#   Turing or newer (GTX 16xx, RTX; compute capability >= 7.5), tested on a GTX 1660 SUPER:
-#     pip uninstall -y torch torchvision paddlepaddle
-#     pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu126
-#
-#   Pascal (GTX 10xx; compute capability 6.x), tested 9 Dec 2026 on a GTX 1050 Ti 4 GB, driver 582.28.
-#   torch >= 2.9 has no sm_61 kernels ("no kernel image is available"), so 2.8.0 is the last usable release:
-#     pip uninstall -y torch torchvision paddlepaddle
-#     pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu126
-#
-#   Then, for both:
-#     pip install paddlepaddle-gpu==3.3.1 -i https://www.paddlepaddle.org.cn/packages/stable/cu126/ --extra-index-url https://pypi.org/simple
-#     pip install nvidia-cudnn-cu12==9.10.2.21   # the cuDNN both torch builds above ship; Paddle pulls 9.5.1, which
-#                                                # clashes. pip warns that paddlepaddle-gpu wants 9.5.1: expected, ignore it
-#   Check: python -c "import torch, paddle; print(torch.cuda.is_available()); paddle.utils.run_check()"
-#   Import torch BEFORE paddle (nelly_vision/ocr.py does).
-#   Measured per look after loading: GTX 1660 SUPER detector 13.3 s -> 0.25 s; GTX 1050 Ti (yolo pilot detector)
-#   detector 0.2-0.3 s, OCR 1.5 s, whole look ~4 s (tools/time_breakdown.py).
-#   Installing ultralytics (yolo backend) later? Pin torch so pip does not swap in a CPU build:
-#     pip install ultralytics==8.4.213 -c pins.txt   (pins.txt: torch==<your +cu126 version>, torchvision==<same>)
-#   About 8-9 GB of free disk for the GPU set; WinError 1455 while loading = enlarge the Windows page file.
+# This file NEVER gives you a GPU build: on Windows the PyPI wheels of torch and paddlepaddle are CPU builds, and torch
+# 2.15 has no build for older cards at all. For a GPU, see docs/VISION_GPU.md: it uses a different file. Running this
+# file (or requirements.txt) again later puts the CPU builds back.
+-r requirements-vision-base.txt
 
-pydantic==2.14.1
-numpy==2.3.5
-pillow==13.0.0
-
-# capture, window state, UI Automation (Windows)
-mss==10.2.0
-psutil==7.2.2
-pywin32==312 ; sys_platform == "win32"
-uiautomation==2.0.29 ; sys_platform == "win32"
-
-# detector (default NELLY_DETECTOR_BACKEND=omniparser_v3: torch.jit + torchvision NMS, CPU)
+# detector (default NELLY_DETECTOR_BACKEND=omniparser_v3: torch.jit + torchvision NMS)
 torch==2.15.0
 torchvision==0.29.2
 
-# OCR (CPU)
+# OCR engine
 paddlepaddle==3.3.1
-paddleocr==3.7.0
 
 # Optional, not needed by the defaults:
 #   ultralytics==8.4.213  only for NELLY_DETECTOR_BACKEND=yolo (legacy detector)

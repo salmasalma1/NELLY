@@ -13,6 +13,7 @@ import os
 from typing import List, Optional
 
 import llm
+from execution.backends import playwright_enabled
 
 MAX_NODES = 8
 MAX_STEPS = 6
@@ -121,6 +122,16 @@ REPLAN
   instead of clicking, typing a path instead of browsing, another app that can do the same), a smaller first
   step, or a sub-goal that first gets the screen into the needed state. Never send the same failing plan again.
 - If the failure shows the task cannot be done this way at all, ask with {"clarify": ...}."""
+
+
+# Added to SYSTEM only while the Playwright backend is on; without it the planner's rules are unchanged.
+BROWSER_NOTE = """
+
+TWO WAYS TO USE THE WEB
+- worker = "browser" with app = "Browser": work on a web site in NELLY's OWN browser (open an address, search, read,
+  fill in a form). It does not see the tabs or logins of the user's own browser.
+- worker = "native": the user's browser that is already open ("in my Chrome", "this tab", "the page I have open"),
+  and anything around a page: browser menus, extensions, settings, downloads, uploads, system dialogs."""
 
 
 # Not applications. Opening an app belongs to that app's own sub-goal, so these names are refused and
@@ -282,7 +293,7 @@ class QwenProvider(StrategyProvider):
                 from gateway.performance import component
                 extra = {"force_model": True} if os.getenv("NELLY_PLAN_MODEL") else {}
                 with component("planner"):
-                    out = llm.chat_json(SYSTEM, user + note, model=os.getenv("NELLY_PLAN_MODEL") or self.model,
+                    out = llm.chat_json(SYSTEM + (BROWSER_NOTE if playwright_enabled() else ""), user + note, model=os.getenv("NELLY_PLAN_MODEL") or self.model,
                                         temperature=0.2, effort=os.getenv("NELLY_PLAN_REASONING_EFFORT", ""),
                                         **extra)
             except llm.LLMUnavailable as e:

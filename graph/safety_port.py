@@ -33,6 +33,8 @@ import re
 import uuid
 from contextlib import contextmanager
 
+from graph import browser_policy
+
 APPROVED, REJECTED = "approved", "rejected"
 NEEDS_USER_APPROVAL, BLOCKED = "needs_user_approval", "blocked"
 DECISIONS = (APPROVED, REJECTED, NEEDS_USER_APPROVAL, BLOCKED)
@@ -201,7 +203,7 @@ class MockSafety:
         if any(w in action for w in ALWAYS_ASK):
             return {**base, "decision": NEEDS_USER_APPROVAL, "always_ask": True,
                     "reason": f"always-ask action: {action}"}
-        if app and not app_allowed(app):
+        if app and not browser_policy.is_browser(request) and not app_allowed(app):     # sites have their own rule
             return {**base, "decision": NEEDS_USER_APPROVAL, "always_ask": True,
                     "reason": f"application outside the allowlist: {request.get('application')}"}
         if mode == "strict" and risk != "low":
@@ -294,6 +296,7 @@ class Gate:
         self.backend = backend
         self.name = getattr(backend, "name", "backend")
         self.session_grants = {}                    # (action_type, application) -> approval_id
+        self.site_grants = set()                    # (task_id, site): the user let this task read the site
         self.once_grants = {}                       # _once_key(request) -> approval_id: approved, not yet run
 
     @staticmethod
@@ -310,11 +313,22 @@ class Gate:
 
     @staticmethod
     def _key(req: dict) -> tuple:
+        if browser_policy.is_browser(req):                 # per site, and per control: never "click in the browser"
+            facts = req.get("browser") or {}
+            return ("browser", facts.get("site"), "site" if req.get("action_type") == "navigate"
+                    else (req.get("action_type"), req.get("target_stable_id")))
         return ((req.get("action_type") or "").lower(), (req.get("application") or "").lower())
+
+    def site_allowed(self, request: dict) -> bool:
+        site = (request.get("browser") or {}).get("site")
+        return bool(site) and (browser_policy.listed_site(site) or ("browser", site, "site") in self.session_grants
+                               or (str(request.get("task_id") or ""), site) in self.site_grants)
 
     def check(self, request: dict) -> dict:
         h = proposal_hash(request)
         d = dict(normalize_decision(self.backend.check(request)))
+        if browser_policy.is_browser(request):
+            d = browser_policy.floor(d, request, self.site_allowed(request))
         d["proposal_hash"] = h
         d.setdefault("policy_mode", policy_mode())
         if d["decision"] != NEEDS_USER_APPROVAL:
@@ -327,7 +341,7 @@ class Gate:
                     "approval_id": self.session_grants[key],
                     "reason": f"{d.get('reason')} (allowed earlier for this session)"}
 
-        if not always and _task_grant[0]:
+        if not always and _task_grant[0] and not d.get("site_access"):       # a new site is always the user's choice
             # The user typed an up-front permission for THIS task (run.py --allow-task, or "allow: <task>").
             # Never for the always-ask list (delete, send, pay, ...) and never for a blocked action.
             print(f"[safety] allowed by your permission for this task: {request.get('action_type')} "
@@ -357,6 +371,8 @@ class Gate:
                     "denied_by_user": True,               # a person said no: the run stops, it never re-plans around it
                     "reason": f"{d.get('reason')} (user said no)"}
         scope = answer.get("scope") if answer.get("scope") in scopes else "once"
+        if d.get("site_access"):
+            self.site_grants.add((str(request.get("task_id") or ""), request["browser"]["site"]))
         if scope == "session":
             self.session_grants[key] = approval_id
         else:

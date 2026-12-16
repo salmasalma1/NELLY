@@ -1,0 +1,9 @@
+# Vision on an NVIDIA Turing card or newer: GTX 16xx, RTX, compute capability 7.5 or more. Optional.
+# NOT for GTX 10xx: use requirements-vision-gpu-pascal.txt. The steps before and after it are in docs/VISION_GPU.md.
+-r requirements-vision-base.txt
+--extra-index-url https://download.pytorch.org/whl/cu126
+--extra-index-url https://www.paddlepaddle.org.cn/packages/stable/cu126/
+
+torch==2.14.1+cu126
+torchvision==0.29.1+cu126
+paddlepaddle-gpu==3.3.1

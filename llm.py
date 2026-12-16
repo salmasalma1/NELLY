@@ -54,11 +54,50 @@ def _host(url: str) -> str:
     return urlparse(url or "").netloc or "unknown host"
 
 
+# Request parameters a provider may name when it refuses one (used to say WHICH, never to repeat the provider's text)
+_PARAMETERS = ("reasoning_effort", "temperature", "max_tokens", "model")
+
+
+def _provider_error(exc: Exception) -> dict:
+    """Facts from a provider's error body, as our own fixed words: {"reason": one of bad_key / region / empty_message
+    / "", "parameter": a name from _PARAMETERS or ""}. The body itself may echo the key or the prompt, so it is only
+    searched, never returned. Gemini sends a LIST holding one {"error": {...}}; others send the object itself."""
+    body = getattr(exc, "body", None)
+    if isinstance(body, list):
+        body = body[0] if body else None
+    if isinstance(body, dict) and isinstance(body.get("error"), dict):
+        body = body["error"]
+    try:
+        text = json.dumps(body, ensure_ascii=False, default=str).lower() if body else ""
+    except (TypeError, ValueError):
+        text = ""
+    reason = ("bad_key" if "api_key_invalid" in text or "api key not valid" in text or "api key expired" in text else
+              "region" if "location is not supported" in text else
+              "empty_message" if "contents is not specified" in text or "contents are required" in text else "")
+    message = str(body.get("message") or "").lower() if isinstance(body, dict) else ""
+    named = str(body.get("param") or "").lower() if isinstance(body, dict) else ""
+    parameter = next((p for p in _PARAMETERS if p == named or p in message), "")
+    return {"reason": reason, "parameter": parameter}
+
+
 def _as_llm_error(exc: Exception, base_url: str):
     """openai errors -> LLMError (None for anything else). Order matters: timeout is a kind of connection error."""
     import openai
     host = _host(base_url)
     status = getattr(exc, "status_code", None)
+    if status == 400:
+        why = _provider_error(exc)
+        if why["reason"] == "bad_key":                       # Gemini answers a wrong key with 400, not 401
+            return LLMError("auth", f"LLM: provider rejected the key (HTTP 400) at {host}: check NELLY_LLM_API_KEY "
+                                    f"(no quotes or spaces around it)")
+        detail = {"region": "the provider does not serve this location",
+                  "empty_message": "a message in the request was empty"}.get(why["reason"]) or \
+            (f"it did not accept the parameter '{why['parameter']}'" if why["parameter"]
+             else "the provider did not say which part of the request is wrong")
+        return LLMError("bad_request", f"LLM: provider refused the request (HTTP 400) at {host}: {detail}")
+    if status == 404:
+        return LLMError("not_found", f"LLM: model or address not found (HTTP 404) at {host}: check NELLY_LLM_MODEL, "
+                                     f"NELLY_PLAN_MODEL and NELLY_LLM_BASE_URL")
     if isinstance(exc, openai.AuthenticationError):
         return LLMError("auth", f"LLM: provider rejected the key ({status or 401}) at {host}")
     if isinstance(exc, openai.RateLimitError):
@@ -79,17 +118,37 @@ DEFAULT_BASE_URL = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
 DEFAULT_MODEL = "qwen3-vl-plus"
 _NELLY_VARS = ("NELLY_LLM_API_KEY", "NELLY_LLM_BASE_URL", "NELLY_LLM_MODEL")
 
+GEMINI_HOST = "generativelanguage.googleapis.com"
+GEMINI_BASE_URL = f"https://{GEMINI_HOST}/v1beta/openai/"
+
+
+def is_gemini(base_url: str) -> bool:
+    return _host(base_url).split(":")[0].lower() == GEMINI_HOST
+
+
+def _clean(value) -> str:
+    """A setting without the quotes and spaces that a copy-paste or `$env:X = '"..."'` leaves around it."""
+    return str(value or "").strip().strip("\"'").strip()
+
+
+def _clean_base_url(url: str) -> str:
+    """Gemini's OpenAI-compatible API lives under /openai/; its native address (…/v1beta) answers 404 to this client."""
+    url = _clean(url)
+    if is_gemini(url) and "/openai" not in url:
+        return GEMINI_BASE_URL
+    return url
+
 
 def provider_settings() -> dict:
     """THE provider settings, for every model call (planner, decider, plan check, VLM verifier, understand).
     NELLY_LLM_* first. The legacy DASHSCOPE_* settings are used only when NO NELLY_LLM_* variable is set, so an old
     DashScope key is never sent to a new provider. `model` is None when no model is configured."""
     if any(os.getenv(k) for k in _NELLY_VARS):
-        return {"key": os.getenv("NELLY_LLM_API_KEY", ""),
-                "base_url": os.getenv("NELLY_LLM_BASE_URL") or DEFAULT_BASE_URL,
-                "model": os.getenv("NELLY_LLM_MODEL") or None, "source": "NELLY_LLM_*"}
-    return {"key": os.getenv("DASHSCOPE_API_KEY", ""),
-            "base_url": os.getenv("DASHSCOPE_BASE_URL") or DEFAULT_BASE_URL,
+        return {"key": _clean(os.getenv("NELLY_LLM_API_KEY")),
+                "base_url": _clean_base_url(os.getenv("NELLY_LLM_BASE_URL")) or DEFAULT_BASE_URL,
+                "model": _clean(os.getenv("NELLY_LLM_MODEL")) or None, "source": "NELLY_LLM_*"}
+    return {"key": _clean(os.getenv("DASHSCOPE_API_KEY")),
+            "base_url": _clean(os.getenv("DASHSCOPE_BASE_URL")) or DEFAULT_BASE_URL,
             "model": None, "source": "DASHSCOPE_* (legacy)"}
 
 
@@ -108,6 +167,8 @@ def startup_lines() -> list:
     model = st["model"] or f"{DEFAULT_MODEL} (built-in default)"
     lines = [f"[startup] LLM: provider host {_host(st['base_url'])}, model {model}, settings from {st['source']}"
              + ("" if available() else "; NO KEY (planning needs one)")]
+    if is_gemini(st["base_url"]) and "/openai" not in os.getenv("NELLY_LLM_BASE_URL", ""):
+        lines.append(f"[startup] NOTE: NELLY_LLM_BASE_URL is Gemini's native address; using {GEMINI_BASE_URL}")
     if os.getenv("NELLY_LLM_BASE_URL") and not os.getenv("NELLY_LLM_MODEL"):
         lines.append(f"[startup] WARNING: NELLY_LLM_BASE_URL is set but NELLY_LLM_MODEL is not: the built-in "
                      f"default model {DEFAULT_MODEL!r} would be sent to {_host(st['base_url'])}. Set NELLY_LLM_MODEL.")
@@ -184,6 +245,67 @@ def reasoning_effort(value=None):
     return raw if raw in REASONING_EFFORTS else None
 
 
+_refused = {}                # (host, model) -> optional parameters it refused: not sent again by this process
+
+
+def _gemini_family(model: str):
+    """(major, minor) of a Gemini model id; unversioned names ("gemini-flash-latest") count as the newest."""
+    m = re.match(r"(?:models/)?gemini-(\d+)(?:\.(\d+))?(?![\d])", (model or "").lower())
+    return (int(m.group(1)), int(m.group(2) or 0)) if m else (99, 0)
+
+
+def request_options(model: str, base_url: str, temperature, effort) -> dict:
+    """The OPTIONAL parameters of one call, without those this provider and model are known to refuse.
+    Gemini (ai.google.dev/gemini-api/docs/openai and /troubleshooting):
+      * temperature: Gemini 3 and newer should run at their default, and the newest will refuse the parameter
+      * reasoning_effort "minimal" is refused by the endpoint for some 3.x models, and "none" by 2.5 Pro and all 3.x;
+        "low" is the nearest value they all take"""
+    options = {"temperature": temperature}
+    if effort:
+        options["reasoning_effort"] = effort
+    if is_gemini(base_url):
+        family = _gemini_family(model)
+        if family >= (3, 0):
+            options.pop("temperature")
+        can_switch_off = family < (3, 0) and "pro" not in model.lower()
+        if effort == "minimal" or (effort == "none" and not can_switch_off):
+            options["reasoning_effort"] = "low"
+    if llm_max_tokens():
+        options["max_tokens"] = llm_max_tokens()
+    refused = _refused.get((_host(base_url), model), ())
+    return {k: v for k, v in options.items() if k not in refused}
+
+
+def create_chat(client, model: str, messages: list, base_url: str, temperature, effort):
+    """One completion -> (response, options really used). On HTTP 400 an optional parameter is dropped and the call
+    repeated: the one the provider names, otherwise reasoning_effort, then temperature. What turned out to be refused
+    is remembered, so the next decision does not pay for the same refusal. A 400 about the key, the model or the
+    messages is raised at once."""
+    import openai
+    options, dropped = request_options(model, base_url, temperature, effort), []
+    while True:
+        try:
+            response = client.chat.completions.create(model=model, messages=messages, **options)
+        except openai.BadRequestError as e:
+            why = _provider_error(e)
+            droppable = [p for p in ("reasoning_effort", "temperature") if p in options]
+            if why["reason"] or not droppable or (why["parameter"] and why["parameter"] not in droppable):
+                raise
+            name = why["parameter"] or droppable[0]
+            options.pop(name)
+            dropped.append(name)
+            continue
+        if dropped:
+            _refused.setdefault((_host(base_url), model), set()).update(dropped)
+        return response, options
+
+
+def answer_text(response) -> str:
+    """The answer, "" when there is none (a blocked answer, or a token limit used up by thinking)."""
+    choices = getattr(response, "choices", None) or []
+    return (getattr(getattr(choices[0], "message", None), "content", None) or "").strip() if choices else ""
+
+
 def chat_json(system: str, user: str, model: str = "qwen3-vl-plus", temperature: float = 0.0, **kw):
     """Returns the parsed JSON object/array. Raises LLMUnavailable, LLMError or ValueError(raw text)."""
     if not available():
@@ -198,8 +320,8 @@ def chat_json(system: str, user: str, model: str = "qwen3-vl-plus", temperature:
                 raise ValueError(f"unparseable model answer (after one re-ask; {type(e).__name__}: "
                                  f"{str(e)[:120]}): {text[:400]!r}") from e
         # ONE re-ask: a cut or badly quoted answer is usually fixed by asking again for plain JSON.
-        messages = messages + [
-            {"role": "assistant", "content": text[:2000]},
+        # An empty answer is left out: Gemini refuses a request that holds an empty message.
+        messages = messages + ([{"role": "assistant", "content": text[:2000]}] if text.strip() else []) + [
             {"role": "user", "content": "That was not valid JSON (it may have been cut off or had quotes inside a "
                                         "string). Answer again with ONLY one complete JSON value (the object or array "
                                         "that was asked for), a very short "
@@ -227,21 +349,14 @@ def chat_text(messages: list, model: str = "qwen3-vl-plus", temperature: float =
         client = openai.OpenAI(api_key=_key(), base_url=base_url, timeout=llm_timeout(), max_retries=llm_retries())
         if not force_model:                                  # force_model: the caller named this model on purpose
             selected_model = provider_settings()["model"] or model
-        extra = {"max_tokens": llm_max_tokens()} if llm_max_tokens() else {}
+        if is_gemini(base_url) and selected_model == DEFAULT_MODEL:
+            raise LLMError("config", "LLM: no Gemini model is set: set NELLY_LLM_MODEL (nothing was sent)")
         chosen_effort = reasoning_effort(effort)
         retried_403 = False
         while True:
             try:
-                try:
-                    resp = client.chat.completions.create(
-                        model=selected_model, temperature=temperature, messages=messages,
-                        **extra, **({"reasoning_effort": chosen_effort} if chosen_effort else {}))
-                except openai.BadRequestError:
-                    if not chosen_effort:
-                        raise
-                    chosen_effort = None                     # this model/provider refuses the setting: ask without it
-                    resp = client.chat.completions.create(model=selected_model, temperature=temperature,
-                                                          messages=messages, **extra)
+                resp, used = create_chat(client, selected_model, messages, base_url, temperature, chosen_effort)
+                chosen_effort = used.get("reasoning_effort")
             except Exception as e:                           # noqa: BLE001
                 err = _as_llm_error(e, base_url)
                 if err is None:
@@ -255,7 +370,7 @@ def chat_text(messages: list, model: str = "qwen3-vl-plus", temperature: float =
                     continue
                 raise err from None                          # provider text may echo a secret
             break
-        return (resp.choices[0].message.content or "").strip()
+        return answer_text(resp)
     except Exception as exc:
         outcome = "error"
         error_type = type(exc).__name__

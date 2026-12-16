@@ -1,0 +1,18 @@
+# Vision packages that are the same for every machine (CPU or GPU). Included by the three files below; it is not
+# enough on its own, because it has no torch and no paddle:
+#   requirements-vision.txt              CPU, the default
+#   requirements-vision-gpu-pascal.txt   NVIDIA GTX 10xx (compute capability 6.x), e.g. GTX 1050 Ti
+#   requirements-vision-gpu.txt          NVIDIA GTX 16xx and RTX (compute capability 7.5 and newer)
+
+pydantic==2.14.1
+numpy==2.3.5
+pillow==13.0.0
+
+# capture, window state, UI Automation (Windows)
+mss==10.2.0
+psutil==7.2.2
+pywin32==312 ; sys_platform == "win32"
+uiautomation==2.0.29 ; sys_platform == "win32"
+
+# OCR (the engine it runs on, paddlepaddle or paddlepaddle-gpu, is in the file for your machine)
+paddleocr==3.7.0
