@@ -29,6 +29,7 @@ import hashlib
 import importlib
 import json
 import os
+import re
 import uuid
 from contextlib import contextmanager
 
@@ -46,7 +47,13 @@ ALWAYS_ASK = ("delete", "send", "submit", "pay", "purchase", "uninstall", "forma
 # A press or a click can delete without any action type saying so (the Delete key, a "Delete" menu item).
 # The request builder asks destructive_reason(); a non-empty answer makes the request always-ask.
 DESTRUCTIVE_KEYS = ("delete", "del")
-DESTRUCTIVE_WORDS = ("delete", "remove", "erase", "recycle bin", "discard", "move to trash")
+DESTRUCTIVE_WORDS = ("delete", "remove", "erase", "recycle bin", "discard", "move to trash", "uninstall",
+                     "حذف", "امسح", "مسح", "إزالة", "ازالة", "إلغاء التثبيت", "الغاء التثبيت")
+
+# Spending money: a "Buy now" or "Pay" button is an ordinary click, so its label is the only sign.
+PAY_WORDS = ("buy", "pay", "purchase", "checkout", "donate", "شراء", "اشتر", "اشتري", "ادفع", "دفع")   # whole words
+PAY_PHRASES = ("place order", "place your order", "order now", "confirm order", "check out",
+               "إتمام الطلب", "اتمام الطلب", "تأكيد الطلب")
 
 
 # Sending can happen without any action type saying "send": Enter in a chat app sends the message, and a "Send"
@@ -69,7 +76,7 @@ def _is_messaging(app: str) -> bool:
 
 
 def destructive_reason(action_type: str, params: dict = None, element_text: str = "", app: str = "") -> str:
-    """Why this action may delete or SEND something, or "" when nothing points that way. Fail-safe: a false positive
+    """Why this action may delete, SEND or BUY something, or "" when nothing points that way. Fail-safe: a false positive
     only costs one extra question."""
     action, params = (action_type or "").lower(), params or {}
     if action == "press":
@@ -85,7 +92,10 @@ def destructive_reason(action_type: str, params: dict = None, element_text: str 
         hit = next((w for w in DESTRUCTIVE_WORDS if w in text), None)
         if hit:
             return f"clicks a control labelled with '{hit}'"
-        words = set(text.replace("/", " ").split())
+        words = set(re.findall(r"\w+", text))                 # "Send." and "Send (Ctrl+Enter)" are still "send"
+        pay = next((w for w in PAY_WORDS if w in words), None) or next((p for p in PAY_PHRASES if p in text), None)
+        if pay:
+            return f"clicks a control labelled '{pay}', which may spend money"
         sent = next((w for w in SEND_WORDS if w in words), None)
         if sent:
             return f"clicks a control labelled '{sent}', which sends something"
@@ -344,6 +354,7 @@ class Gate:
         approval_id = str(uuid.uuid4())
         if not answer.get("granted"):
             return {**d, "decision": REJECTED, "approval_id": approval_id, "approval_scope": "once",
+                    "denied_by_user": True,               # a person said no: the run stops, it never re-plans around it
                     "reason": f"{d.get('reason')} (user said no)"}
         scope = answer.get("scope") if answer.get("scope") in scopes else "once"
         if scope == "session":
