@@ -160,7 +160,7 @@ def choose(goal: str, node: dict) -> dict:
         return {"backend": backend.name, "reason": reason, "app": app,
                 "corrected": (backend is PLAYWRIGHT) != (label == "browser")}
     if not playwright_enabled():
-        return {**answer(DESKTOP, "the Playwright backend is not installed or is off"), "corrected": False}
+        return {**answer(DESKTOP, "the Playwright backend is off (NELLY_PLAYWRIGHT=1 turns it on)"), "corrected": False}
     app = str(node.get("app") or "")
     is_browser = app_key(app) in BROWSERS or app.strip().lower() in ("browser", "web browser", "web")
     if label != "browser" and not is_browser:

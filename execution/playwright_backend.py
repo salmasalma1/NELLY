@@ -96,6 +96,19 @@ class BrowserStopped(Exception):
         self.acted = acted
 
 
+def _start_failure(e: Exception) -> str:
+    """Why the browser did not start, from Playwright's own error: a missing browser program, a profile that another
+    browser holds, or (when the error says neither) the error type with both possible fixes."""
+    text = str(e).lower()
+    if "executable doesn't exist" in text or "is not found at" in text or "please run the following command" in text:
+        return (f"{INSTALL}. The browser program was not found (installed browsers are looked up through "
+                f"PLAYWRIGHT_BROWSERS_PATH; 0 = inside .venv)")
+    if "already in use" in text or "processsingleton" in text:
+        return (f"the browser profile {profile_dir()} is in use by another browser (another NELLY run?): "
+                f"close it, or set NELLY_BROWSER_PROFILE to another folder")
+    return f"{INSTALL} ({type(e).__name__}; if the browser is installed, another NELLY using the same profile also causes this)"
+
+
 def profile_dir() -> str:
     return os.path.expanduser(os.getenv("NELLY_BROWSER_PROFILE") or os.path.join("~", ".nelly", "browser-profile"))
 
@@ -181,8 +194,7 @@ class _Browser:
             self._context = await self._pw.chromium.launch_persistent_context(folder, **options)
         except Exception as e:                                           # noqa: BLE001
             await self._shutdown()
-            raise BrowserError("backend_unavailable", f"{INSTALL} ({type(e).__name__}; another NELLY using the same "
-                                                      f"browser profile also causes this)") from None
+            raise BrowserError("backend_unavailable", _start_failure(e)) from None
         self._context.set_default_timeout(ACTION_MS)
         self._context.set_default_navigation_timeout(PAGE_MS)
         await self._context.route("**/*", self._guard)
