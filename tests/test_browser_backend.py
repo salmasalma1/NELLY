@@ -153,6 +153,28 @@ v = ScreenVerifier(use_model=False).verify({"flag": "the page shows '3 results f
 assert v["passed"] and v["semantic"] and v["method"] == "screen_text", v
 assert not ScreenVerifier(use_model=False).verify({"flag": "'7 results' is shown"}, r, r["last_vision_result"])["passed"]
 
+# 3b) a site the policy already allows (NELLY_BROWSER_SITES): opening, following links, searching, reading: NO question at
+# all. What was found reaches the report and the next step; an invented number does not; sending still asks
+os.environ["NELLY_BROWSER_SITES"] = SITE
+READ = [GO, {"action": "click", "element_id": el("Book reviews", "link"), "why": "x"},
+        {"action": "type", "element_id": el("Find a book", "input"), "text": "cairo", "why": "x"},
+        {"action": "press", "element_id": el("Find a book", "input"), "keys": ["enter"], "why": "x"},
+        {"action": "finish", "found": "Cairo Trilogy costs 999 EGP", "why": "x"},
+        {"action": "finish", "found": "Cairo Trilogy costs 1,250 EGP", "why": "x"}]
+r = run(READ, max_actions=8)
+assert r["status"] == "completed" and not asked, (r.get("error"), asked)
+assert r["found_text"] == "Cairo Trilogy costs 1,250 EGP" and r["found_site"] == SITE and "999 is not on this page" in prompts[-1]
+from gateway.report import final_report, render                         # noqa: E402
+text = render(final_report({"status": "completed", "language": "en", "nodes": [], "sub_results": [r]}))
+assert "What I found" in text and "1,250 EGP" in text and SITE in text, text
+from persistence.redact import redact as _redact                        # noqa: E402
+assert "1,250" not in json.dumps(_redact({"sub_results": [r]})), "what was read is not stored"
+r = run([{**GO, "url": A + "/contact.html"}, {"action": "click", "element_id": el("Send message", "button"), "why": "x"}], [False])
+assert r["denied_by_user"] and len(asked) == 1 and not posts, "an allowed site is not permission to send"
+r = run([GO, {"action": "click", "element_id": el("Partner site", "link"), "why": "x"}], [False])
+assert r["denied_by_user"] and OTHER in asked[0] and len(asked) == 1, "another site is still asked about"
+os.environ.pop("NELLY_BROWSER_SITES")
+
 # 4) a form: filling in is free, sending asks and says what it does. "No" sends nothing and stops
 FORM = [{**GO, "url": A + "/contact.html"},
         {"action": "type", "element_id": el("Your name", "input"), "text": "Salma", "why": "x"},
