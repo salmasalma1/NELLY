@@ -124,9 +124,37 @@ def _label_says(label: str) -> str:
     return next((w for w in _WORDS if w in words), "") or next((p for p in _PHRASES if p in text), "")
 
 
+# A link only opens a page, so its words say little ("Book reviews", "How to change a tyre"). It is asked about when its
+# short label names an act, or when its address does one (/logout, ?action=delete).
+_LINK_ACT = re.compile(r"\b(delete|remove|unsubscribe|deactivate|log ?out|sign ?out|confirm|approve|accept|buy now|pay|place order|"
+                       r"uninstall|withdraw|transfer)\b|حذف|احذف|الغاء الاشتراك|إلغاء الاشتراك|تسجيل الخروج|تاكيد|تأكيد|ادفع|اشتر", re.I)
+_ADDRESS_ACT = re.compile(r"[/?&=](delete|remove|unsubscribe|deactivate|log-?out|sign-?out|confirm|approve|destroy|purchase|"
+                          r"place-?order)(?=$|[/?&=#.])", re.I)
+_SENDS = re.compile(r"\b(send|message|post|reply|comment|submit|publish|share|tweet|ask)\b|ارسل|أرسل|إرسال|ارسال|رساله|رسالة|تعليق|انشر|نشر", re.I)
+_SEARCH_FIELD = re.compile(r"\bsearch|^(q|s|k|query|keywords?|field keywords)$|بحث|ابحث", re.I)
+
+
+def address_acts(url) -> bool:
+    """Opening this address already does something (a logout or delete link)."""
+    u = urlsplit(str(url or ""))
+    return bool(_ADDRESS_ACT.search(f"{u.path}?{u.query}"))
+
+
 def _search_form(form: dict) -> bool:
-    """A form that only asks a question: GET, marked as search, and without any secret field."""
-    return bool(form) and form.get("method") == "get" and bool(form.get("search")) and not form.get("secret")
+    """A form that only asks a question: GET, with a search field and no other text to fill in, and no secret field."""
+    return bool(form) and form.get("method") == "get" and bool(form.get("search")) and not form.get("secret") \
+        and not form.get("others")
+
+
+def _searches(facts: dict) -> bool:
+    """Enter in this field starts a search: a search form, or a search field on a page that uses no form for it."""
+    form = facts.get("form") or {}
+    if not facts.get("editable") or _SENDS.search(str(facts.get("label") or "")):       # "Search or send a message"
+        return False
+    if form:
+        return _search_form(form)
+    return facts.get("type") == "search" or facts.get("role") == "searchbox" or any(
+        _SEARCH_FIELD.search(re.sub(r"[_\-]+", " ", str(facts.get(k) or ""))) for k in ("label", "name"))
 
 
 def effect_of(action: str, facts: dict, params: dict = None) -> tuple:
@@ -143,13 +171,18 @@ def effect_of(action: str, facts: dict, params: dict = None) -> tuple:
     if action == "press":
         keys = [str(k).lower() for k in params.get("keys") or []]
         if "enter" in keys:
-            if facts.get("editable") and _search_form(form):
+            if _searches(facts):
                 return READ, "starts a search"
             return CONSEQUENTIAL, f"presses Enter in '{label or 'the page'}', which can send or submit"
         if not facts.get("editable") and any(k in ("delete", "backspace") for k in keys):
             return CONSEQUENTIAL, "presses a delete key outside a text field"
         return (INPUT if facts.get("editable") else READ), f"presses {'+'.join(keys)}"
     if action == "click":
+        if facts.get("kind") == "link" and facts.get("href_ok"):
+            act = _LINK_ACT.search(label) if len(label.split()) <= 4 else None
+            if act or facts.get("href_acts"):
+                return CONSEQUENTIAL, f"follows the link '{label}', which may {act.group(0).lower() if act else 'do something'}"
+            return READ, f"follows the link '{label}'"
         word = _label_says(label)
         submits = bool(facts.get("submits"))
         if submits and _search_form(form) and (not word or _VIEW_ONLY.match(label.strip())):
@@ -158,8 +191,6 @@ def effect_of(action: str, facts: dict, params: dict = None) -> tuple:
             return CONSEQUENTIAL, f"clicks '{label}' ({word})"
         if submits:
             return CONSEQUENTIAL, f"clicks '{label or 'a button'}', which submits a form"
-        if facts.get("kind") == "link" and facts.get("href_ok"):
-            return READ, f"follows the link '{label}'"
         if facts.get("editable") or facts.get("kind") in ("tab", "option", "radio"):
             return INPUT, f"selects '{label}'"
         if facts.get("kind") == "button" and _VIEW_ONLY.match(label.strip()):

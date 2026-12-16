@@ -312,6 +312,12 @@ class Gate:
                 json.dumps(params, sort_keys=True, default=str, ensure_ascii=False))
 
     @staticmethod
+    def _same_thing(req: dict) -> bool:
+        """May a retry reuse the user's "yes"? Not when a delete or send does not say WHAT it acts on: the Delete key
+        acts on whatever is selected by then, and an element number can belong to another element after a new look."""
+        return not req.get("destructive") or bool(req.get("target_stable_id"))
+
+    @staticmethod
     def _key(req: dict) -> tuple:
         if browser_policy.is_browser(req):                 # per site, and per control: never "click in the browser"
             facts = req.get("browser") or {}
@@ -352,7 +358,7 @@ class Gate:
         # A RETRY of an action the user already approved whose attempt did not complete (stale, occluded,
         # window moved, ...): reuse that approval instead of asking the identical question again. Spent by
         # forget() the moment the action actually runs, so an approval is never reused after a success.
-        earlier = self.once_grants.get(self._once_key(request))
+        earlier = self.once_grants.get(self._once_key(request)) if self._same_thing(request) else None
         if earlier:
             return {**d, "decision": APPROVED, "approval_scope": "once", "approval_id": earlier,
                     "reason": f"{d.get('reason')} (approved earlier in this task; the previous attempt did not complete)"}

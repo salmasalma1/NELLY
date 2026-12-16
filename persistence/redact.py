@@ -37,6 +37,8 @@ def _walk(o, depth=0, key=None):
         for k, v in o.items():
             if k in ("elements", "all_elements") and isinstance(v, list):            # screen text goes
                 out[k] = _elements(v)
+            elif k == "found_text" and v:                           # what was read from a page
+                out[k] = MASK
             elif k == "parameters" and isinstance(v, dict):         # typed text is never stored
                 out[k] = {pk: (MASK if pk == "text" else _walk(pv, depth + 2, pk)) for pk, pv in v.items()}
             else:

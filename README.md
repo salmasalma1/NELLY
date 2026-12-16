@@ -136,7 +136,8 @@ Everything is set with environment variables. The full list, with defaults, is i
 | Desktop executor (default) | Windows apps, and any browser window you already have open | mouse, keyboard, screen |
 | Playwright (off unless `NELLY_PLAYWRIGHT=1`) | web pages in NELLY's own, separate browser | the page itself, no coordinates |
 
-The planner marks a sub-goal as web work, and `execution/router.py` sends each action to the one backend that owns it.
+NELLY chooses by itself, with a rule in code: web sites go to its own browser, and Windows apps and the browser tabs you
+have open go to the desktop executor. You never pick one ([docs/EXECUTOR_ROUTING.md](docs/EXECUTOR_ROUTING.md)).
 A refused or failed action never moves to the other backend by itself. Sub-goals run one after the other. Opening a
 site and acting on it are separate permissions, and NELLY never types passwords. Settings: the Browser section of
 [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).

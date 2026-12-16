@@ -109,6 +109,7 @@ def build_trace(state: dict, report: dict = None, full: bool = None) -> dict:
         ver = [v for v in verifs if v.get("node") == n.get("node")]
         return {
             "id": nid, "title": n.get("node"), "app": n.get("app"), "worker": n.get("worker"),
+            "backend": n.get("backend"), "backend_reason": n.get("backend_reason"),
             "resource": n.get("resource"), "depends_on": n.get("depends_on"),
             "flag": n.get("flag"), "steps": n.get("steps"), "status": n.get("status"),
             "history": n.get("history"),
