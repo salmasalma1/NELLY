@@ -28,6 +28,7 @@ def execute(req):
 A.desktop_adapter = types.SimpleNamespace(execute=execute, live_requested=lambda: True)    # a live run
 A.HAS_ADAPTER = True
 llm.available = lambda: True
+A.app_running = lambda app: True      # fixed: the result must not depend on Discord being open on this PC
 press = {"action": "press", "keys": ["ctrl", "k"], "why": "quick switcher"}
 finish = {"action": "finish", "why": "done"}
 

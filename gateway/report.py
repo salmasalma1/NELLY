@@ -5,6 +5,8 @@ It only restates the final state. It never upgrades it: `dry_run` is not "done",
 `escalated` is a question for the user, and `completed` is said only when the state says so.
 """
 
+from graph.node_status import latest_checks
+
 T = {
     "ar": {
         "completed": "تم. كل خطوة اتأكدت من الشاشة.",
@@ -13,6 +15,7 @@ T = {
         "failed": "المهمة فشلت: {why}",
         "escalated": "المهمة واقفة ومحتاجة قرارك: {why}",
         "escalated_ask": "وقفت ومحتاجة ردك عشان أكمل.",
+        "denied": "وقفت: ما وافقتش على الخطوة دي، فما اتنفذتش.",
         "cancelled": "المهمة اتوقفت زي ما طلبت.",
         "incomplete": "المهمة ما خلصتش ومفيش دليل على إنها اتعملت.",
         "nodes": "الأهداف الفرعية",
@@ -28,6 +31,7 @@ T = {
         "failed": "I could not do the task: {why}",
         "escalated": "I stopped because I need your decision: {why}",
         "escalated_ask": "I stopped and need your answer to go on.",
+        "denied": "Stopped: you said no to this step, so I did not do it.",
         "cancelled": "Stopped, as you asked.",
         "incomplete": "The task did not finish and there is no proof it was done.",
         "nodes": "Sub-goals",
@@ -51,14 +55,8 @@ def screen_checked(state: dict) -> bool:
 
     The structural rule verifier proves wiring, not results (`semantic: False`), so it never earns the words
     "checked on the screen". No nodes, or a node without a passing semantic check, means False."""
-    names = [n.get("node") for n in (state.get("nodes") or [])]
-    if not names:
-        return False
-    latest = {}
-    for v in state.get("verifications") or []:       # later attempts replace earlier ones for the same node
-        if v.get("node") in names:
-            latest[v["node"]] = v
-    return all(n in latest and latest[n].get("passed") and latest[n].get("semantic") is True for n in names)
+    checks = latest_checks(state.get("nodes") or [], state.get("verifications") or [])
+    return bool(checks) and all(v and v.get("passed") and v.get("semantic") is True for v in checks)
 
 
 def final_report(state: dict) -> dict:

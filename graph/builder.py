@@ -10,6 +10,12 @@ from graph.nodes.escalate import escalate_node
 from graph.nodes.plan_check import plan_check_node
 
 
+# LangGraph stops a run after 25 node visits by default. A full plan (8 sub-goals = 16 visits) plus one re-plan can
+# need more, and the run then crashed half-way with GraphRecursionError. The real bounds are MAX_NODES, max_replans
+# and MAX_PLAN_RETRIES (58 visits at most with the defaults); this is only a backstop above them.
+RECURSION_LIMIT = 100
+
+
 def route_after_director(s):
     status = s.get("status")
     if status == "failed":
@@ -93,4 +99,4 @@ def build_graph(checkpointer: str = "memory"):
     b.add_edge("finalize", END)
 
     # Same topology for every task; complexity lives in state["nodes"].
-    return b.compile(checkpointer=_checkpointer(checkpointer))
+    return b.compile(checkpointer=_checkpointer(checkpointer)).with_config({"recursion_limit": RECURSION_LIMIT})

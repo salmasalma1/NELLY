@@ -319,6 +319,8 @@ def _perform(decision: dict, app: str, task_id: str, safety, sub_result: dict, c
         _record_action(sub_result, req, verdict, element)
         sub_result["status"] = "failed"
         sub_result["error"] = f"safety {verdict['decision']}: {verdict.get('reason')}"
+        if verdict.get("denied_by_user"):
+            sub_result["denied_by_user"] = True          # Verify stops the run: no re-plan around a "no"
         return False, None
 
     # what runs must be exactly what was approved

@@ -5,7 +5,7 @@ Policy (small on purpose, easy to audit):
   1. keys that look secret (password, token, api_key, authorization, cookie, secret) -> masked
   2. secret-looking strings (sk-..., Bearer ...) are masked anywhere
   3. typed text is masked: parameters.text, and the step text of a `type` action
-  4. screen text (OCR) is dropped from grounding; element ids, types and boxes stay
+  4. screen text (OCR) is dropped from grounding (elements and all_elements); element ids, types and boxes stay
   5. anything not JSON-serialisable (bytes, objects) becomes a short string, so the store's
      json.dumps can never raise TypeError
 

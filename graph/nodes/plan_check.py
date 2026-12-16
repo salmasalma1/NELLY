@@ -10,6 +10,7 @@ import os
 
 import llm
 from graph.state import AgentState
+from verifier import is_true
 
 MAX_PLAN_RETRIES = 1          # one re-plan costs one more LLM call; more is a loop, not a fix
 
@@ -44,7 +45,7 @@ def check_plan(goal: str, nodes: list) -> dict:
     if not isinstance(out, dict) or "ok" not in out:
         return {"ok": True, "method": "skipped", "reason": "plan_check_unparseable",
                 "missing": [], "extra": []}
-    return {"ok": bool(out["ok"]), "method": "llm", "reason": out.get("reason") or "",
+    return {"ok": is_true(out["ok"]), "method": "llm", "reason": out.get("reason") or "",
             "missing": out.get("missing") or [], "extra": out.get("extra") or []}
 
 

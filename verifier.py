@@ -25,6 +25,11 @@ except Exception:
     pass
 
 
+def is_true(value) -> bool:
+    """A model's yes/no. Some models answer "false" as a STRING, and bool("false") is True: only a real true counts."""
+    return value is True or str(value).strip().lower() == "true"
+
+
 class Verifier:
     name = "base"
 
@@ -140,10 +145,10 @@ class VLMVerifier(Verifier):
                     "reason": f"unparseable_vlm_answer:{text[:120]}", "evidence": None,
                     "semantic": True}
         return {
-            "passed": bool(out.get("passed")),
+            "passed": is_true(out.get("passed")),
             "confidence": float(out.get("confidence") or 0.0),
             "method": self.name,
-            "reason": out.get("reason") or ("ok" if out.get("passed") else "flag_not_met"),
+            "reason": out.get("reason") or ("ok" if is_true(out.get("passed")) else "flag_not_met"),
             "evidence": out.get("evidence"),
             "semantic": True,
         }
@@ -169,6 +174,16 @@ def flag_terms(flag: str) -> list:
         if num not in terms and not any(num in t for t in terms):
             terms.append(num)
     return [t for t in terms if t]
+
+
+_ABSENT_FLAG = re.compile(r"(?i)\b(not|no|never|without|gone|deleted|removed|erased|uninstalled|disappeared|absent|"
+                          r"missing|closed|cleared|empty)\b|n[\u2019']t\b|حذف|اتمسح|اختف|غير موجود|مش موجود")
+
+
+def absent_flag(flag: str) -> bool:
+    """The flag may say something is NOT there ("notes.txt is no longer in Documents"): finding the name on screen is
+    then no proof, rather the opposite. Quoted text and file names are ignored ('do not forget' is just content)."""
+    return bool(_ABSENT_FLAG.search(_FILE.sub(" ", _QUOTED.sub(" ", flag or ""))))
 
 
 def _norm(text) -> str:
@@ -238,6 +253,16 @@ class ScreenVerifier(Verifier):
         hay = [(where, _norm(t)) for where, t in texts]
 
         terms = flag_terms(flag)
+        if absent_flag(flag):
+            if self.use_model and _model_available():
+                return self._ask_model(flag, node, grounding)
+            there = [t for t in terms if _norm(t) and any(_norm(t) in h for _, h in hay)]
+            if there:
+                return {"passed": False, "confidence": 0.0, "method": self.name,
+                        "reason": f"the flag says something is gone, but the last look still shows: {there}",
+                        "evidence": {"still_there": there}, "semantic": True}
+            rule["reason"] += ";absence_not_confirmed_without_model"
+            return rule
         if terms:
             found, missing = {}, []
             for term in terms:
@@ -277,8 +302,8 @@ class ScreenVerifier(Verifier):
             conf = max(0.0, min(1.0, float(out.get("confidence") or 0.0)))
         except (TypeError, ValueError):
             conf = 0.0
-        return {"passed": bool(out.get("passed")) and conf >= 0.5, "confidence": conf, "method": self.name,
-                "reason": out.get("reason") or ("ok" if out.get("passed") else "flag_not_met"),
+        return {"passed": is_true(out.get("passed")) and conf >= 0.5, "confidence": conf, "method": self.name,
+                "reason": out.get("reason") or ("ok" if is_true(out.get("passed")) else "flag_not_met"),
                 "evidence": out.get("evidence"), "semantic": True}
 
 

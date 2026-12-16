@@ -38,6 +38,7 @@ class AgentState(TypedDict, total=False):
     attempts: list                    # one scored summary per finished plan round (re-plan history)
     round_start_idx: int              # index of the first node of the current plan round
     cancelled: bool                   # the user stopped the run
+    denied: bool                      # the user said no to an approval: the run stops, no re-plan
     language: str                     # ar | en, of the user's request
     actions: list                     # action level: one row per proposed action (decision, approval, result)
     plan_verdict: Optional[dict]       # verdict of the pre-execution plan check

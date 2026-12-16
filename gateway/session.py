@@ -73,6 +73,7 @@ class Session:
                 control.cancel()
                 return {"kind": "info", "text": "stopping after the current action"}
             self.pending = None
+            self.allow_task = False          # the permission was for the task just dropped, not for the next one
             return {"kind": "info", "text": "nothing is running"}
         if not (text or "").strip():
             return {"kind": "info", "text": "empty message"}
