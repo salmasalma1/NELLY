@@ -31,9 +31,11 @@ def _walk(o, depth=0, key=None):
     if key is not None and isinstance(key, str) and _SECRET_KEY.search(key):
         return MASK
     if isinstance(o, dict):
+        if "playwright" in (o.get("vision_source"), o.get("source")) and o.get("window_title"):
+            o = {**o, "window_title": MASK}                        # a page title can hold a name, a mail subject...
         out = {}
         for k, v in o.items():
-            if k == "elements" and isinstance(v, list):            # screen text goes
+            if k in ("elements", "all_elements") and isinstance(v, list):            # screen text goes
                 out[k] = _elements(v)
             elif k == "parameters" and isinstance(v, dict):         # typed text is never stored
                 out[k] = {pk: (MASK if pk == "text" else _walk(pv, depth + 2, pk)) for pk, pv in v.items()}

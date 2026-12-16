@@ -4,9 +4,10 @@ Backend registry: what each execution backend is, which requests are its own, an
 A request already says how it wants to run: `strategy` (schemas/vision/03_ExecutionRequest.schema.json). Each strategy
 belongs to at most ONE backend, so the choice is a lookup, never a guess from the task text.
 
-Registered today: the desktop executor only. `browser_adapter` is in the schema but no backend owns it yet, so the
-router refuses it.
+  desktop     the general-purpose default: native apps, and any browser window the USER has open
+  playwright  web pages in NELLY's OWN browser (strategy `browser_adapter`), only with NELLY_PLAYWRIGHT=1
 """
+import os
 from dataclasses import dataclass
 from typing import Callable, FrozenSet, Optional, Tuple
 
@@ -49,7 +50,37 @@ DESKTOP = Backend(
     resources=_desktop_resources,
 )
 
-BACKENDS = (DESKTOP,)
+
+def playwright_enabled() -> bool:
+    return os.getenv("NELLY_PLAYWRIGHT", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def browser_visible() -> bool:
+    return os.getenv("NELLY_BROWSER_VISIBLE", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _browser_resources(req: dict = None) -> tuple:
+    """NELLY's one browser profile. A visible window also takes the desktop: opening it or a tab can take the focus."""
+    return ("browser-profile", DESKTOP_INPUT) if browser_visible() else ("browser-profile",)
+
+
+def _browser_scope(req: dict):
+    if not playwright_enabled():
+        return "the Playwright backend is off (NELLY_PLAYWRIGHT=1 turns it on)"
+    if not (req.get("browser") or {}).get("site"):
+        return "the request names no site"
+    return None
+
+
+PLAYWRIGHT = Backend(
+    name="playwright",
+    strategies=frozenset({"browser_adapter"}),
+    resources=_browser_resources,
+    actions=frozenset({"navigate", "click", "type", "select", "press"}),
+    scope=_browser_scope,
+)
+
+BACKENDS = (DESKTOP, PLAYWRIGHT)
 
 
 def backend_for(strategy, backends=BACKENDS) -> Optional[Backend]:
