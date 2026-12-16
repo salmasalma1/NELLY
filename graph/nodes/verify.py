@@ -48,6 +48,10 @@ def verify_step_node(state: AgentState) -> dict:
         return _persist(state, {"status": "escalate", "cancelled": True, "requires_user": False,
                                 "escalation_reason": "cancelled by the user"})
 
+    if sub.get("denied_by_user"):                        # a person said no: never look for a way around it
+        return _persist(state, {"status": "escalate", "denied": True, "requires_user": False,
+                                "escalation_reason": sub.get("error") or "the user said no"})
+
     # Worker already refused to act (unreadable grounding / ungrounded step) -> escalate.
     if sub.get("status") in ("needs_review", "needs_regrounding", "needs_approval", "needs_input"):
         return _persist(state, {
@@ -64,7 +68,7 @@ def verify_step_node(state: AgentState) -> dict:
     # A step that was only a dry run (or never executed) proved nothing about the screen.
     # The verdict may still pass the wiring check, but it is recorded as NOT executed.
     executed = not any(s.get("status") in NOT_EXECUTED for s in (sub.get("steps_done") or []))
-    entry = {"node": node.get("node"), "app": node.get("app"), "flag": node.get("flag"),
+    entry = {"node": node.get("node"), "idx": idx, "app": node.get("app"), "flag": node.get("flag"),
              "round": state.get("plan_round", 1), "executed": executed, **verdict}
     verifications = (state.get("verifications") or []) + [entry]
 
@@ -112,14 +116,15 @@ def finalize_node(state: AgentState) -> dict:
 
     passed = sum(1 for v in recent if v.get("passed"))
     failed = [v for v in recent if not v.get("passed")]
-    # nodes kept from an earlier round were verified there; count them if they are still in the final plan
-    plan_names = {n.get("node") for n in nodes}
-    covered = len({v["node"] for v in verifs if v.get("passed") and v["node"] in plan_names})
+    # nodes kept from an earlier round were verified there; they count while they are still in the final plan
+    covered = sum(1 for v in ns.latest_checks(nodes, verifs) if v and v.get("passed"))
 
     never_ran = any(v.get("executed") is False for v in recent)
 
     if state.get("cancelled"):
         status = "cancelled"
+    elif state.get("denied"):
+        status = "denied"
     elif escalated:
         status = "escalated"
     elif nodes and covered >= len(nodes) and not failed:

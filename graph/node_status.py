@@ -89,6 +89,17 @@ def resume_index(nodes: List[dict]) -> Optional[int]:
     return None
 
 
+def latest_checks(nodes: List[dict], verifications: List[dict]) -> List[Optional[dict]]:
+    """The newest verification of each node of the final plan (None = never checked), matched by position AND name.
+    Position, because two sub-goals may have the same name; name, because a re-plan can put a different sub-goal at
+    the same position. Entries without a position (older traces) are matched by name only."""
+    out = []
+    for i, n in enumerate(nodes or []):
+        mine = [v for v in verifications or [] if v.get("node") == n.get("node") and v.get("idx", i) == i]
+        out.append(mine[-1] if mine else None)
+    return out
+
+
 def worker_to_node_status(sub: dict) -> str:
     """Map the worker's result to the node's status. Never `verified`: that is Verify's call."""
     s = sub.get("status")
