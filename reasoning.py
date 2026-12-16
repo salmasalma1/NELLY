@@ -127,11 +127,15 @@ REPLAN
 # Added to SYSTEM only while the Playwright backend is on; without it the planner's rules are unchanged.
 BROWSER_NOTE = """
 
-TWO WAYS TO USE THE WEB
-- worker = "browser" with app = "Browser": work on a web site in NELLY's OWN browser (open an address, search, read,
-  fill in a form). It does not see the tabs or logins of the user's own browser.
-- worker = "native": the user's browser that is already open ("in my Chrome", "this tab", "the page I have open"),
-  and anything around a page: browser menus, extensions, settings, downloads, uploads, system dialogs."""
+USING THE WEB
+- Web sites are worker = "browser" with app = "Browser": opening a site, searching, reading, finding information,
+  filling in a form. NELLY does this by itself in its own browser. The user does not have to ask for it, so never ask
+  which browser or method to use, and never ask for permission to open a site: the site policy takes care of that.
+- The only exception is the user's OWN browser: a tab or page they already have open, or a browser they name ("in my
+  Chrome", "this tab", "the page I have open"). That is worker = "native", and the sub-goal says "the user's open tab".
+  Browser menus, extensions, settings, downloads and uploads are native too.
+- What a browser sub-goal finds (a price, an address) is handed to the later sub-goals by itself: do not plan copying
+  or the clipboard for it. Write "the price found earlier" in the later sub-goal."""
 
 
 # Not applications. Opening an app belongs to that app's own sub-goal, so these names are refused and

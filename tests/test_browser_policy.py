@@ -55,6 +55,23 @@ assert eff("press", {"keys": ["enter"]}, editable=True, label="Message") == P.CO
 assert eff("press", {"keys": ["enter"]}) == eff("press", {"keys": ["delete"]}) == P.CONSEQUENTIAL
 assert eff("type", editable=True, label="Name") == P.INPUT and eff("type", type="password") == P.SECRET
 assert eff("teleport") == P.CONSEQUENTIAL
+# on an approved site, reading and searching never ask: a link's words are not an action...
+for label in ("Book reviews", "Order history", "How to delete a file in Windows 11", "Report: economy 2026", "Add-ons"):
+    assert eff("click", kind="link", label=label, href_ok=True) == P.READ, label
+# ...unless its short label or its address does something
+for label in ("Delete account", "Log out", "Confirm", "Buy now", "تسجيل الخروج"):
+    assert eff("click", kind="link", label=label, href_ok=True) == P.CONSEQUENTIAL, label
+assert eff("click", kind="link", label="Next", href_ok=True, href_acts=True) == P.CONSEQUENTIAL
+for url, acts in (("https://a.test/logout", True), ("https://a.test/x?action=delete&id=1", True), ("https://a.test/how-to-delete-a-file", False),
+                  ("https://a.test/reviews?sort=new", False)):
+    assert P.address_acts(url) is acts, url
+ENTER = {"keys": ["enter"]}
+assert eff("press", ENTER, editable=True, type="search") == eff("press", ENTER, editable=True, label="بحث") == P.READ
+assert eff("press", ENTER, editable=True, name="search_query", form={"method": "get", "search": True, "others": 0}) == P.READ
+assert eff("press", ENTER, editable=True, label="Find a book", name="search_query") == P.READ, "a book, not 'to book'"
+for facts in ({"label": "Search or send a message"}, {"label": "Add a comment", "name": "search_box"}, {"label": "Message"}, {"label": "Search", "form": {"method": "post", "search": True}},
+              {"label": "Search", "form": {"method": "get", "search": True, "others": 2}}):
+    assert eff("press", ENTER, editable=True, **facts) == P.CONSEQUENTIAL, facts
 
 # 4) the gate
 asked = []
@@ -157,10 +174,10 @@ import graph.subgraphs.browser_subgraph as W                            # noqa: 
 went = []
 D.run_app_subgraph = lambda **k: went.append("desktop") or {"status": "completed", "steps_done": []}
 W.run_browser_subgraph = lambda **k: went.append("browser") or {"status": "completed", "steps_done": []}
-for on, worker in (("1", "browser"), ("1", "native"), ("0", "browser")):
+for on, worker, app in (("1", "browser", "Browser"), ("1", "native", "Notepad"), ("0", "browser", "Browser")):
     os.environ["NELLY_PLAYWRIGHT"] = on
-    D.delegate_node({"nodes": [{"node": "n", "app": "Browser", "worker": worker}], "current_node_idx": 0})
-assert went == ["browser", "desktop", "desktop"], went
+    D.delegate_node({"nodes": [{"node": "n", "app": app, "worker": worker}], "current_node_idx": 0})
+assert went == ["browser", "desktop", "desktop"], went             # the full routing rules: tests/test_routing_policy.py
 
 # 7) the store: no page text, no page title
 from persistence.redact import redact                                   # noqa: E402

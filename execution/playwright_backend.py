@@ -36,7 +36,7 @@ INSTALL = ("the Playwright backend is on but cannot start: run  pip install -r r
            "python -m playwright install chromium  (or set NELLY_BROWSER_CHANNEL=msedge)")
 
 SELECTOR = ("a[href], button, input:not([type=hidden]), textarea, select, summary, [contenteditable=''], "
-            "[contenteditable=true], [role=button], [role=link], [role=textbox], [role=checkbox], [role=radio], "
+            "[contenteditable=true], [role=button], [role=link], [role=textbox], [role=searchbox], [role=checkbox], [role=radio], "
             "[role=switch], [role=tab], [role=option], [role=menuitem], [role=combobox], [onclick]")
 
 # Facts about a list of elements. It only reads. The value of a password field is never read.
@@ -48,7 +48,7 @@ FACTS_JS = """els => els.map(e => {
   const type = (tag === 'input' || tag === 'button') ? (e.type || '').toLowerCase() : '';
   const buttonLike = ['submit', 'button', 'reset', 'image'].includes(type);
   const toggle = ['checkbox', 'radio'].includes(type) ? type : '';
-  const editable = e.isContentEditable || tag === 'textarea' || tag === 'select' || role === 'textbox' ||
+  const editable = e.isContentEditable || tag === 'textarea' || tag === 'select' || role === 'textbox' || role === 'searchbox' ||
                    (tag === 'input' && !buttonLike && !toggle && type !== 'file');
   const by = (e.getAttribute('aria-labelledby') || '').split(/\\s+/).filter(Boolean)
       .map(i => document.getElementById(i)).filter(Boolean).map(x => x.innerText).join(' ');
@@ -60,9 +60,12 @@ FACTS_JS = """els => els.map(e => {
   let form = null;
   if (f) {
     const inputs = [...f.querySelectorAll('input, textarea')];
+    const seeks = i => i.type === 'search' || /^(q|s|k|query|keywords?|field-keywords|.*search.*)$/i.test(i.name || '');
     form = {method: (f.getAttribute('method') || 'get').toLowerCase(), key: f.id || f.getAttribute('action') || '',
             search: f.getAttribute('role') === 'search' || !!f.closest('[role=search]') ||
-                    inputs.some(i => i.type === 'search' || ['q', 'query', 'search'].includes((i.name || '').toLowerCase())),
+                    inputs.some(seeks),
+            others: inputs.filter(i => !seeks(i) && i !== (f.getAttribute('role') === 'search' ? inputs[0] : null) &&
+                    (i.tagName === 'TEXTAREA' || ['text', 'email', 'tel', 'url', 'number'].includes(i.type))).length,
             secret: inputs.some(i => i.type === 'password')};
   }
   const kind = tag === 'a' || role === 'link' ? 'link' : toggle || (tag === 'select' || role === 'combobox' ? 'select' :
@@ -323,6 +326,7 @@ class _Browser:
         href = f.pop("href", "")
         scripted = f.pop("hasClick", False)
         f["href_ok"] = bool(href) and not policy.url_problem(href) and not scripted
+        f["href_acts"] = policy.address_acts(href)
         f["href_key"] = policy.safe_url(href)
         f["href"] = hash(href)                                           # only to notice a change; never shown
         f["secret"] = policy.is_secret_field(f)

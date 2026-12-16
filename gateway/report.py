@@ -19,6 +19,7 @@ T = {
         "cancelled": "المهمة اتوقفت زي ما طلبت.",
         "incomplete": "المهمة ما خلصتش ومفيش دليل على إنها اتعملت.",
         "nodes": "الأهداف الفرعية",
+        "found": "اللي لقيته",
         "ask": "{q}",
         "retry_q": "المهمة وقفت: {why}. أعيد المحاولة، أتخطى الخطوة دي، ولا تكمّلي إنتي؟",
         "unknown": "غير معروف",
@@ -35,6 +36,7 @@ T = {
         "cancelled": "Stopped, as you asked.",
         "incomplete": "The task did not finish and there is no proof it was done.",
         "nodes": "Sub-goals",
+        "found": "What I found",
         "ask": "{q}",
         "retry_q": "The task stopped: {why}. Retry, skip this step, or take over?",
         "unknown": "unknown",
@@ -84,6 +86,8 @@ def final_report(state: dict) -> dict:
         "nodes": nodes,
         "needs_user": needs_user,
         "question": _question(t, why) if needs_user else None,
+        "found": [{"text": r["found_text"], "site": r.get("found_site")} for r in state.get("sub_results") or []
+                  if r.get("found_text") and r.get("status") == "completed"],
         "approvals": [a for a in (state.get("actions") or []) if a.get("approval_scope")],
     }
 
@@ -92,6 +96,9 @@ def render(report: dict) -> str:
     """Plain text for the terminal (or for text-to-speech later)."""
     t = T[report["language"]]
     lines = [report["headline"]]
+    if report.get("found"):
+        lines.append(f"{t['found']}:")
+        lines += [f"  - {f['text']}" + (f" ({f['site']})" if f.get("site") else "") for f in report["found"]]
     if report["nodes"]:
         lines.append(f"{t['nodes']}:")
         lines += [f"  - {n['node']}: {n['status']}" for n in report["nodes"]]

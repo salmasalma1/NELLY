@@ -21,8 +21,8 @@ executor. Install: `pip install -r requirements-browser.txt`, then `python -m pl
 
 | Variable | Meaning |
 |---|---|
-| `NELLY_PLAYWRIGHT` | `1` = sub-goals the planner marks as web work run in NELLY's own browser through Playwright. Real actions also need `NELLY_LIVE_INPUT=1`; without it no browser is started. [off] |
-| `NELLY_BROWSER_SITES` | Comma list of sites NELLY may open and read without asking (`example.com` covers its subdomains). Any other site is asked about once per task. This is access only: sending, buying, deleting and changing data are asked every time on every site. [none] |
+| `NELLY_PLAYWRIGHT` | `1` = NELLY may use its own browser through Playwright, and then chooses it by itself for web sites ([EXECUTOR_ROUTING.md](EXECUTOR_ROUTING.md)). A one-time setup switch, not a choice per task. Real actions also need `NELLY_LIVE_INPUT=1`; without it no browser is started. [off] |
+| `NELLY_BROWSER_SITES` | Comma list of sites NELLY may open and read without asking (`example.com` covers its subdomains; a port must be written, `localhost:8080`). Any other site is asked about once per task. This is access only: sending, buying, deleting and changing data are asked every time on every site. [none] |
 | `NELLY_BROWSER_VISIBLE` | `1` = show the browser window (to watch or debug). It then never runs at the same time as desktop input. [hidden] |
 | `NELLY_BROWSER_PROFILE` | Folder of NELLY's browser profile. It holds login cookies: keep it private and outside the repository. Log in with `python tools/browser_login.py https://site`. [`~/.nelly/browser-profile`] |
 | `NELLY_BROWSER_CHANNEL` | Which installed browser to use: `chromium` (Playwright's own), `msedge` or `chrome`. [chromium] |
