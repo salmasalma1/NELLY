@@ -10,7 +10,7 @@ import time
 import uuid
 
 try:
-    from execution import desktop_adapter
+    from execution import desktop_adapter, router
     HAS_ADAPTER = True
 except Exception:                                   # execution module not present yet
     desktop_adapter = None
@@ -129,7 +129,7 @@ def _build_request(decision: dict, app: str, task_id: str) -> dict:
 
 def _act(req: dict) -> dict:
     """
-    Run an already-approved ExecutionRequest.
+    Run an already-approved ExecutionRequest, through the execution router (backend choice and locks).
 
     No adapter present -> return a neutral record. It is NOT "success": the step is
     reported as unexecuted so nobody downstream can mistake intention for action.
@@ -139,7 +139,7 @@ def _act(req: dict) -> dict:
                 "verification_status": "not_verified", "strategy_used": "none",
                 "duration_ms": 0, "output": {"action_type": req["action_type"]},
                 "error": "no execution adapter installed", "screenshot_after_ref": None}
-    res = desktop_adapter.execute(req)
+    res = router.execute(req, {"desktop": desktop_adapter.execute})
     res.setdefault("output", {})["action_type"] = req["action_type"]
     return res
 

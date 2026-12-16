@@ -29,7 +29,12 @@
         "select",
         "wait",
         "close_dialog",
-        "cancel"
+        "cancel",
+        "double_click",
+        "press",
+        "focus_window",
+        "save_file",
+        "create_folder"
       ]
     },
     "target_element_id": {
@@ -53,6 +58,33 @@
         "vision_fallback",
         "keyboard_action"
       ]
+    },
+    "observation_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "target_stable_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "risk_level": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
+    "reversible": {
+      "type": "boolean"
+    },
+    "destructive": {
+      "type": "string"
     }
   },
   "additionalProperties": false
