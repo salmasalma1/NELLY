@@ -33,3 +33,8 @@ runs/
 *.onnx
 *.safetensors
 models/
+
+# --- editor: share only the team run/debug setup; anything else in .vscode/ is personal --
+.vscode/*
+!.vscode/settings.json
+!.vscode/launch.json

@@ -1,0 +1,30 @@
+{
+    // Interpreter: the project venv (same python.exe as the working terminal run).
+    "python.defaultInterpreterPath": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+    "python.terminal.activateEnvironment": true,
+
+    // Do NOT copy .env into terminals. NELLY loads .env itself (python-dotenv, existing variables win),
+    // exactly like the working terminal run. Copying it in at terminal start froze old values (e.g. a broken
+    // NELLY_LLM_BASE_URL) that then overrode later fixes to .env -> UnoRouter HTTP 401.
+    "python.terminal.useEnvFile": false,
+
+    // New terminals start in the project root and without leftover NELLY / provider variables,
+    // so the values in .env are the ones used. null = remove the variable from the terminal.
+    "terminal.integrated.cwd": "${workspaceFolder}",
+    "terminal.integrated.env.windows": {
+        "NELLY_LLM_API_KEY": null,
+        "NELLY_LLM_BASE_URL": null,
+        "NELLY_LLM_MODEL": null,
+        "NELLY_PLAN_MODEL": null,
+        "NELLY_LLM_TIMEOUT": null,
+        "NELLY_LLM_REASONING_EFFORT": null,
+        "NELLY_CAPTURE": null,
+        "NELLY_VERIFIER": null,
+        "NELLY_ALLOW_REMOTE_VLM": null,
+        "NELLY_PLAN_CHECK": null,
+        "NELLY_LIVE_INPUT": null,
+        "NELLY_DRY_RUN": null,
+        "DASHSCOPE_API_KEY": null,
+        "DASHSCOPE_BASE_URL": null
+    }
+}

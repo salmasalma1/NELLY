@@ -1,0 +1,59 @@
+{
+    // NELLY run configurations. No secrets here: the API key, provider and model come from .env only.
+    // envFile is read fresh at every launch, so .env wins over anything left in VS Code's own environment.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "NELLY: dry run (safe, default)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}\\run.py",
+            "args": ["--trace", "${input:nellyTask}"],
+            "cwd": "${workspaceFolder}",
+            "python": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+            "envFile": "${workspaceFolder}\\.env",
+            "env": {
+                // No real mouse or keyboard, whatever .env or the environment says.
+                "NELLY_LIVE_INPUT": "0",
+                "NELLY_DRY_RUN": "1"
+            },
+            "console": "integratedTerminal",
+            "justMyCode": true
+        },
+        {
+            "name": "NELLY: LIVE input - real mouse and keyboard (opt-in)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}\\run.py",
+            "args": ["--trace", "${input:nellyTask}"],
+            "cwd": "${workspaceFolder}",
+            "python": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+            "envFile": "${workspaceFolder}\\.env",
+            "env": {
+                // Asked at every launch; the default answer keeps it a dry run.
+                "NELLY_LIVE_INPUT": "${input:confirmLive}",
+                "NELLY_DRY_RUN": "0"
+            },
+            "console": "integratedTerminal",
+            "justMyCode": true
+        }
+    ],
+    "inputs": [
+        {
+            "id": "nellyTask",
+            "type": "promptString",
+            "description": "Task for NELLY",
+            "default": "open Notepad"
+        },
+        {
+            "id": "confirmLive",
+            "type": "pickString",
+            "description": "NELLY will move your REAL mouse and type on your REAL keyboard. Continue?",
+            "options": [
+                { "label": "No - run as a dry run instead", "value": "0" },
+                { "label": "Yes - use real mouse and keyboard", "value": "1" }
+            ],
+            "default": "0"
+        }
+    ]
+}
