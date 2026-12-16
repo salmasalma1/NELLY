@@ -14,6 +14,20 @@ Secrets (API keys) belong in `.env`, which is never committed. Never paste their
 | `NELLY_SAFETY_MODULE` | Importable module with `check(request)`: the real safety module. [mock policy] |
 | `NELLY_EXECUTOR` | `desktop` (old name `team1` still accepted) = run the desktop executor through `execution/executor_bridge.py`. [our interim executor] |
 
+## Browser (the Playwright backend)
+
+Off by default. It works in NELLY's OWN browser; the browser you already have open always belongs to the desktop
+executor. Install: `pip install -r requirements-browser.txt`, then `python -m playwright install chromium`.
+
+| Variable | Meaning |
+|---|---|
+| `NELLY_PLAYWRIGHT` | `1` = sub-goals the planner marks as web work run in NELLY's own browser through Playwright. Real actions also need `NELLY_LIVE_INPUT=1`; without it no browser is started. [off] |
+| `NELLY_BROWSER_SITES` | Comma list of sites NELLY may open and read without asking (`example.com` covers its subdomains). Any other site is asked about once per task. This is access only: sending, buying, deleting and changing data are asked every time on every site. [none] |
+| `NELLY_BROWSER_VISIBLE` | `1` = show the browser window (to watch or debug). It then never runs at the same time as desktop input. [hidden] |
+| `NELLY_BROWSER_PROFILE` | Folder of NELLY's browser profile. It holds login cookies: keep it private and outside the repository. Log in with `python tools/browser_login.py https://site`. [`~/.nelly/browser-profile`] |
+| `NELLY_BROWSER_CHANNEL` | Which installed browser to use: `chromium` (Playwright's own), `msedge` or `chrome`. [chromium] |
+| `NELLY_BROWSER_PATH` | Full path of a Chromium program, instead of the channel. [unset] |
+
 ## Vision (nelly_vision)
 
 | Variable | Meaning |
@@ -68,12 +82,12 @@ Secrets (API keys) belong in `.env`, which is never committed. Never paste their
 
 | Variable | Meaning |
 |---|---|
-| `NELLY_LLM_API_KEY`, `NELLY_LLM_BASE_URL`, `NELLY_LLM_MODEL` | Any OpenAI-compatible provider; the single source for every model call. When any of them is set, the DashScope variables are ignored. Set the model together with the base URL. Key in `.env` only. |
+| `NELLY_LLM_API_KEY`, `NELLY_LLM_BASE_URL`, `NELLY_LLM_MODEL` | Any OpenAI-compatible provider; the single source for every model call. When any of them is set, the DashScope variables are ignored. Set the model together with the base URL. Key in `.env` only. For Gemini: base URL `https://generativelanguage.googleapis.com/v1beta/openai/`, a model id such as `gemini-3.8-flash`, and the key without quotes (Gemini reports a wrong key as HTTP 400). |
 | `NELLY_LLM_TIMEOUT` | Seconds to wait for the model's answer before the call fails with a clear error. [60] |
 | `NELLY_LLM_RETRIES` | How many times a failed model call is retried (503, timeout, dropped connection) before it fails. 0 to 8. [2] |
 | `NELLY_LLM_MAX_TOKENS` | Optional upper bound on the length of one model answer (a cut-off answer is re-asked once). Unset = the provider default. [unset] |
 | `NELLY_PLAN_MODEL` | Optional: a different (stronger) model used ONLY for planning; it wins over NELLY_LLM_MODEL for that call. Unset = the normal model. [unset] |
-| `NELLY_LLM_REASONING_EFFORT` | Reasoning effort for the per-action decider: `none`, `minimal`, `low`, `medium` or `high`. Reasoning models answer much faster with `minimal` / `low`. A provider that refuses the setting is asked again without it. [provider default] |
+| `NELLY_LLM_REASONING_EFFORT` | Reasoning effort for the per-action decider: `none`, `minimal`, `low`, `medium` or `high`. Reasoning models answer much faster with `minimal` / `low`. A provider that refuses the setting is asked again without it, and this is remembered for the rest of the run. On Gemini, `minimal` (and `none` where thinking cannot be switched off) is sent as `low`. [provider default] |
 | `NELLY_PLAN_REASONING_EFFORT` | Reasoning effort for planning only (same values); never inherits the decider's setting. [provider default] |
 | `NELLY_PLAN_CHECK` | `off` = skip the model's review of the plan: the planner writes it and the run goes straight on, UNCHECKED (shown as method "skipped", reason disabled_by_NELLY_PLAN_CHECK). [on] |
 | `DASHSCOPE_API_KEY`, `DASHSCOPE_BASE_URL` | **Legacy** provider settings, used only when no `NELLY_LLM_*` variable is set. Key in `.env` only. |

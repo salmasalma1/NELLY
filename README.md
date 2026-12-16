@@ -61,7 +61,7 @@ screen.
 
 ## Quick start (try NELLY on your own PC)
 
-You need: Windows 10 or 11, Python 3.10 to 3.13 (PaddleOCR has no 3.14 build), about 8 GB of free RAM, an API key
+You need: Windows 10 or 11, Python 3.11 to 3.13 (torch 2.15 needs 3.11; PaddleOCR has no 3.14 build), about 8 GB of free RAM, an API key
 for any OpenAI-compatible model provider, and the detector weights file `best.pt` (not in git: ask the team).
 
 **1. Get the code and install**
@@ -71,9 +71,11 @@ git clone https://github.com/salmasalma1/NELLY.
 cd NELLY.
 python -m venv .venv
 .\.venv\Scripts\activate
-pip install -r requirements.txt
-pip install -r requirements-vision.txt      # screen reading: capture, UI Automation, detector, OCR (large)
+pip install -r requirements.txt             # includes screen reading on the CPU (requirements-vision.txt, large)
 ```
+
+An NVIDIA card makes screen reading much faster, but needs other builds: see [docs/VISION_GPU.md](docs/VISION_GPU.md)
+(a GTX 10xx needs its own file).
 
 **2. Settings**
 
@@ -126,6 +128,18 @@ Everything is set with environment variables. The full list, with defaults, is i
 | `NELLY_TOP_ELEMENTS` | How many screen elements the model sees (10 to 200, default 60). |
 | `NELLY_MAX_ACTIONS` | Actions allowed per sub-goal (default 8). |
 | `NELLY_SAFETY_MODULE` | Module that provides the real `check(request)`. |
+
+## Two ways to act
+
+| Backend | Used for | How |
+|---|---|---|
+| Desktop executor (default) | Windows apps, and any browser window you already have open | mouse, keyboard, screen |
+| Playwright (off unless `NELLY_PLAYWRIGHT=1`) | web pages in NELLY's own, separate browser | the page itself, no coordinates |
+
+The planner marks a sub-goal as web work, and `execution/router.py` sends each action to the one backend that owns it.
+A refused or failed action never moves to the other backend by itself. Sub-goals run one after the other. Opening a
+site and acting on it are separate permissions, and NELLY never types passwords. Settings: the Browser section of
+[docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).
 
 ## Tools
 

@@ -1,0 +1,12 @@
+# Vision on an NVIDIA Pascal card: GTX 10xx, compute capability 6.x (GTX 1050 Ti = 6.1). Optional.
+# Do not run it on its own: the steps before and after it are in docs/VISION_GPU.md.
+#
+# "+cu126" is part of the version on purpose. Without it pip may take the PyPI wheel, which on Windows is a CPU build.
+# Only CUDA 12.6 builds still hold code for Pascal; the CUDA 12.8 / 12.9 builds of torch 2.8 and all of torch 2.15 do not.
+-r requirements-vision-base.txt
+--extra-index-url https://download.pytorch.org/whl/cu126
+--extra-index-url https://www.paddlepaddle.org.cn/packages/stable/cu126/
+
+torch==2.8.0+cu126
+torchvision==0.23.0+cu126
+paddlepaddle-gpu==3.3.1
