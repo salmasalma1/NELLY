@@ -40,6 +40,13 @@ def parse_command(text: str):
     return None
 
 
+def _close_browser():
+    """NELLY's own browser never outlives a task. Nothing is imported when the browser backend was not used."""
+    backend = sys.modules.get("execution.playwright_backend")
+    if backend is not None:
+        backend.BROWSER.close()
+
+
 class Session:
     def __init__(self, graph=None, approver="auto", on_event=None, allow_task=False):
         if graph is None:
@@ -113,6 +120,7 @@ class Session:
                 final = {**init, "status": "cancelled", "cancelled": True}
             finally:
                 self.running = False
+                _close_browser()
                 safety_port.grant_task(False)
                 record_duration("task.total", (perf_counter() - started) * 1000)
             final["performance"] = recorder.snapshot()

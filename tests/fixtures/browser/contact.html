@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Contact - private@mail.test</title>
+<h1>Contact form</h1>
+<form action="/sent" method="post">
+  <label>Your name <input name="who"></label>
+  <label>Topic <select name="topic"><option>Choose</option><option>Order</option><option>Other</option></select></label>
+  <label>Message <textarea name="msg"></textarea></label>
+  <button>Send message</button>
+</form>
+<button type="button" onclick="document.getElementById('out').textContent = confirm('Delete everything?') ? 'deleted' : 'kept'">Proceed</button>
+<p id="out" role="status"></p>

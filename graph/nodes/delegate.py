@@ -4,6 +4,7 @@ from graph.state import AgentState
 from graph import node_status as ns
 from graph import control
 from graph.subgraphs.app_subgraph import run_app_subgraph
+from execution.backends import playwright_enabled
 
 
 def delegate_node(state: AgentState) -> dict:
@@ -27,6 +28,12 @@ def delegate_node(state: AgentState) -> dict:
     if control.cancelled():
         result = {"app": node.get("app"), "node": node.get("node"), "status": "cancelled",
                   "error": "cancelled by the user", "steps_done": []}
+    elif node.get("worker") == "browser" and playwright_enabled():
+        # a web page in NELLY's OWN browser: the planner marked it as web work AND the backend is turned on
+        from graph.subgraphs.browser_subgraph import run_browser_subgraph          # noqa: PLC0415
+        result = run_browser_subgraph(
+            app=node.get("app", "Browser"), node=node.get("node", ""), steps=node.get("steps", []),
+            task_id=state.get("task_id", ""), flag=node.get("flag"), max_actions=node.get("max_actions"))
     else:
         result = run_app_subgraph(
             app=node.get("app", "Notepad"), node=node.get("node", ""),
