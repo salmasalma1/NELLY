@@ -1,131 +1,192 @@
+
 """
 Checkpoint/audit seam.
 
-Switch backends with one env var:
-    NELLY_DB=<path to agent.db>       where rows are written
-    NELLY_DB_BACKEND=store|shim       default: store if importable, else shim
+The local schema-v2 database is the default backend.
 
-The checkpoint store owns the schema. We only call the agreed API:
-    init_db / save_checkpoint / load_checkpoint / get_last_checkpoint / list_checkpoints
+Backend selection:
+    NELLY_DB_BACKEND=shim   -> local schema-v2 database (default)
+    NELLY_DB_BACKEND=store  -> checkpoint adapter
+
+Checkpoint persistence is best-effort. Action intent persistence remains
+fail-closed in the execution router.
 """
-import importlib
+
 import os
 
 from persistence.redact import redact
+
 
 _backend = None
 _backend_name = None
 _warned = set()
 
-# the checkpoint store package first (its real import name), then our spec-compliant shim.
-CANDIDATE_MODULES = ("persistence.checkpoint_adapter", "checkpoint_sqlite", "db_helpers",
-                     "sqlite_saver", "persistence.db_shim")
-
 
 def _load():
-    """Prefer the store's module if present, otherwise our spec-compliant shim."""
+    """Load the configured checkpoint backend once."""
     global _backend, _backend_name
+
     if _backend is not None:
         return _backend
-    forced = os.getenv("NELLY_DB_BACKEND", "").lower()
-    order = list(CANDIDATE_MODULES)
-    if forced == "shim":
-        order = ["persistence.db_shim"]
-    elif forced in ("store", "module", "adapter"):
-        order = ["persistence.checkpoint_adapter"]
 
-    for name in order:
-        try:
-            mod = importlib.import_module(name)
-            if all(hasattr(mod, fn) for fn in ("init_db", "save_checkpoint", "load_checkpoint")):
-                _backend, _backend_name = mod, name
-                return mod
-        except ImportError:
-            continue
-    from persistence import db_shim
-    _backend, _backend_name = db_shim, "persistence.db_shim"
+    backend_choice = os.getenv(
+        "NELLY_DB_BACKEND", "shim"
+    ).strip().lower()
+
+    if backend_choice in {"store", "adapter", "module"}:
+        from persistence import checkpoint_adapter
+
+        _backend = checkpoint_adapter
+        _backend_name = "persistence.checkpoint_adapter"
+
+    elif backend_choice in {"shim", "local", ""}:
+        from persistence import db_shim
+
+        _backend = db_shim
+        _backend_name = "persistence.db_shim"
+
+    else:
+        raise ValueError(
+            f"Unsupported NELLY_DB_BACKEND: {backend_choice}"
+        )
+
     return _backend
 
 
-def backend_name() -> str:
+def backend_name():
+    """Return the active checkpoint backend name."""
     _load()
     return _backend_name
 
 
-def db_path() -> str | None:
-    """
-    Where the store lives. Default ON — persistence must not be opt-in, or a normal run
-    silently writes nothing. Disable explicitly with NELLY_PERSIST=0 or NELLY_DB=off.
-    """
-    if os.getenv("NELLY_PERSIST", "1") in ("0", "false", "off"):
+def db_path():
+    """Return the canonical application DB path, or None when disabled."""
+    from persistence.action_store import (
+        database_path,
+        persistence_enabled,
+    )
+
+    if not persistence_enabled():
         return None
-    p = os.getenv("NELLY_DB", "agent.db")
-    return None if p.lower() == "off" else p
+
+    return database_path()
 
 
-def enabled() -> bool:
+def enabled():
+    """Whether application persistence is enabled."""
     return db_path() is not None
 
 
-def _init(be):
-    """The store's init_db may take a path or nothing; both are fine."""
+def init_db():
+    """Initialize the configured checkpoint database."""
     path = db_path()
-    try:
-        return be.init_db(path)
-    except TypeError:
-        return be.init_db()
 
-
-def record(state: dict) -> str | None:
-    """
-    Save one checkpoint after a node is verified. No-op when persistence is disabled,
-    and NEVER raises into the graph — persistence must not break execution.
-    """
-    if not enabled():
-        return None
-    try:
-        state = redact(state)          # the store keeps whatever it is given
-        be = _load()
-        _init(be)
-        if _backend_name == "persistence.db_shim":
-            return be.save_checkpoint(state, path=db_path())
-        # the store's own init_db() decides the file; do not pass a path it may not accept.
-        cid = be.save_checkpoint(state)
-        _report_once(be)
-        return cid
-    except Exception as e:                                    # noqa: BLE001
-        key = f"{type(e).__name__}:{e}"
-        if key not in _warned:
-            _warned.add(key)
-            print(f"[audit] checkpoint NOT saved ({_backend_name}): {key}")
+    if path is None:
         return None
 
+    backend = _load()
+    return backend.init_db(path)
 
-def _report_once(be):
-    """Tell the user once, in the log, which file is actually receiving rows."""
-    if "file" in _warned:
+
+def _warn_once(key, message):
+    if key in _warned:
         return
-    _warned.add("file")
-    try:
-        print(f"[checkpoint] rows are being written to: {be.init_db()}")
-    except Exception:
-        pass
+
+    _warned.add(key)
+    print(message)
 
 
-def resume(session_id: str):
-    """Load the latest state for a session (kill/restart resume)."""
-    if not enabled():
+def record(state):
+    """
+    Persist a redacted checkpoint.
+
+    Checkpoint failures are logged but never interrupt graph execution.
+    Action intent persistence remains fail-closed in the execution router.
+    """
+    path = db_path()
+
+    if path is None:
         return None
+
     try:
-        be = _load()
-        kw = {"path": db_path()} if _backend_name == "persistence.db_shim" else {}
-        return be.get_last_checkpoint(session_id, **kw)
-    except Exception:
+        if not isinstance(state, dict):
+            raise TypeError("record() expects a dictionary state")
+
+        backend = _load()
+
+        # Redact before the state reaches the database backend.
+        safe_state = redact(state)
+
+        backend.init_db(path)
+
+        checkpoint_id = backend.save_checkpoint(
+            safe_state,
+            path=path,
+        )
+
+        _warn_once(
+            "database_path",
+            f"[checkpoint] rows are being written to: {path}",
+        )
+
+        return checkpoint_id
+
+    except Exception as exc:
+        key = f"{type(exc).__name__}:{exc}"
+
+        _warn_once(
+            key,
+            (
+                f"[audit] checkpoint NOT saved "
+                f"({_backend_name or 'uninitialized backend'}): {key}"
+            ),
+        )
+
         return None
 
 
-def stats() -> dict:
-    if not enabled():
+def resume(session_id):
+    """Load the latest checkpoint for a session."""
+    path = db_path()
+
+    if path is None:
+        return None
+
+    try:
+        backend = _load()
+        return backend.get_last_checkpoint(
+            session_id,
+            path=path,
+        )
+
+    except Exception as exc:
+        key = f"resume:{type(exc).__name__}:{exc}"
+
+        _warn_once(
+            key,
+            f"[audit] checkpoint resume failed: {key}",
+        )
+
+        return None
+
+
+def stats():
+    """Return application database statistics."""
+    path = db_path()
+
+    if path is None:
         return {}
-    from persistence import db_shim
-    return db_shim.stats(db_path())
+
+    try:
+        from persistence import db_shim
+        return db_shim.stats(path)
+
+    except Exception as exc:
+        key = f"stats:{type(exc).__name__}:{exc}"
+
+        _warn_once(
+            key,
+            f"[audit] database stats unavailable: {key}",
+        )
+
+        return {}

@@ -1,3 +1,4 @@
+
 """
 Session: the user's side of the agent (text for now).
 
@@ -11,6 +12,7 @@ What it adds on top of the graph:
   * when the run ended with a question for the user, the next message is the ANSWER to it
   * a plain end-of-task report that never says "done" unless the state says so
 """
+import os
 import re
 import sys
 import uuid
@@ -51,7 +53,8 @@ class Session:
     def __init__(self, graph=None, approver="auto", on_event=None, allow_task=False):
         if graph is None:
             from graph.builder import build_graph
-            graph = build_graph()
+            checkpointer = os.getenv("NELLY_GRAPH_CHECKPOINTER", "sqlite").strip().lower()
+            graph = build_graph(checkpointer=checkpointer)
         self.graph = graph
         self.session_id = str(uuid.uuid4())
         self.on_event = on_event
@@ -104,34 +107,84 @@ class Session:
         init = normalize_task(goal, source="text", session_id=self.session_id)
         config = {"configurable": {"thread_id": init["task_id"]}}
         self.running = True
-        recorder = PerformanceRecorder(init["task_id"])          # timings only: no prompt, screen text or key
+        recorder = PerformanceRecorder(init["task_id"])
         started = perf_counter()
+
+        # Task lifecycle persistence is best-effort. Action intent persistence
+        # remains fail-closed inside the execution router.
+        try:
+            from persistence.lifecycle import start_task
+            start_task(init, goal)
+        except Exception as exc:
+            print(
+                f"[persistence] Could not record task start: {type(exc).__name__}",
+                file=sys.stderr,
+            )
+
+        final = None
+        run_error = None
+
         with bind_recorder(recorder):
             safety_port.grant_task(self.allow_task)
             try:
-                from vision import vision_adapter                   # noqa: PLC0415
-                vision_adapter.warmup_async()                       # models load while the planner thinks
+                from vision import vision_adapter  # noqa: PLC0415
+                vision_adapter.warmup_async()
+
                 with safety_port.bind_approver(self.approver):
                     for event in self.graph.stream(init, config=config):
                         if self.on_event:
                             self.on_event(event)
+
                 final = dict(self.graph.get_state(config).values)
+
             except KeyboardInterrupt:
                 control.cancel()
                 final = {**init, "status": "cancelled", "cancelled": True}
+
+            except Exception as exc:
+                final = {
+                    **init,
+                    "status": "failed",
+                    "error": type(exc).__name__,
+                }
+                run_error = exc
+
             finally:
                 self.running = False
                 _close_browser()
                 safety_port.grant_task(False)
                 record_duration("task.total", (perf_counter() - started) * 1000)
+
             final["performance"] = recorder.snapshot()
+
+        # Save the final task status and safe plan/node metadata.
+        try:
+            from persistence.lifecycle import finish_task
+            finish_task(init, final)
+        except Exception as exc:
+            print(
+                f"[persistence] Could not record task completion: {type(exc).__name__}",
+                file=sys.stderr,
+            )
+
+        # Preserve the original behavior: unexpected execution errors still
+        # propagate to the caller after lifecycle persistence is attempted.
+        if run_error is not None:
+            raise run_error
 
         final.setdefault("language", init["language"])
         report = final_report(final)
         report["task_id"] = init["task_id"]
+
         if report["needs_user"]:
-            self.pending = {"goal": goal, "question": report["question"]}   # a retry keeps the permission
+            self.pending = {"goal": goal, "question": report["question"]}
         else:
             self.allow_task = False
+
         self.history.append(report)
-        return {"kind": "report", "report": report, "text": render(report), "state": final}
+        return {
+            "kind": "report",
+            "report": report,
+            "text": render(report),
+            "state": final,
+        }
