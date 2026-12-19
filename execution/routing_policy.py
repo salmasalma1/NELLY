@@ -9,10 +9,14 @@ The planner's label ("browser" / "native") is only a proposal. It is corrected i
   * the user talks about their own browser or an open tab -> desktop, whatever the planner said
   * the planner sent ordinary web work to a browser program the user never mentioned -> playwright
 A choice is final for the step. Nothing here, in the router or in a re-plan moves a failed step to the other executor.
+
+When Playwright cannot be used (switched off, or not installed), web work does NOT go to the desktop executor: the step
+gets the backend "none" and stops with a clear message. The only exception is an explicit "allow" from the configured
+safety policy (graph/safety_port.Gate.authorize_backend_fallback); the mock never allows it.
 """
 import re
 
-from execution.backends import DESKTOP, PLAYWRIGHT, playwright_enabled
+from execution.backends import DESKTOP, PLAYWRIGHT, playwright_unavailable
 
 BROWSERS = ("chrome", "edge", "firefox", "brave")
 _AR = {"كروم": "chrome", "ايدج": "edge", "فايرفوكس": "firefox", "بريف": "brave"}
@@ -151,27 +155,58 @@ def user_owned(goal: str, node: dict) -> str:
     return next(why for p, why in claims if why)
 
 
+NO_BACKEND = "none"        # no executor may run the step: the step stops and the user is told why
+
+
 def choose(goal: str, node: dict) -> dict:
-    """{"backend", "app", "reason", "corrected"}. `app` is None when the planner's app stays as it is."""
+    """The authoritative backend for one plan step, decided before it runs:
+        {"backend": "desktop" | "playwright" | "none", "app", "reason", "corrected"[, "error_code", "fallback"]}
+    `app` is None when the planner's app stays as it is. `reason` is fixed text: never the user's words.
+
+    The step is classified by what it needs, whatever the planner labelled it:
+      a Windows application, the user's own browser or open tab, a part of the browser program -> desktop
+      web work in NELLY's own browser -> playwright, only when it can be used. Otherwise "none" (an explicit failure),
+      unless the safety policy explicitly allows the desktop executor for it (`fallback` records that answer)."""
     from knowledge.apps import app_key                              # noqa: PLC0415
     label = node.get("worker", "native")
 
     def answer(backend, reason, app=None):
         return {"backend": backend.name, "reason": reason, "app": app,
                 "corrected": (backend is PLAYWRIGHT) != (label == "browser")}
-    if not playwright_enabled():
-        return {**answer(DESKTOP, "the Playwright backend is off (NELLY_PLAYWRIGHT=1 turns it on)"), "corrected": False}
     app = str(node.get("app") or "")
     is_browser = app_key(app) in BROWSERS or app.strip().lower() in ("browser", "web browser", "web")
+    own_app = named_browser(user_words(goal)) or (app if app_key(app) in BROWSERS else "Browser")
     if label != "browser" and not is_browser:
         return answer(DESKTOP, "a Windows application")
-    why = user_owned(goal, node)
-    if why:
-        return answer(DESKTOP, f"the user's own browser ('{why}')", named_browser(user_words(goal)) or
-                      (app if app_key(app) in BROWSERS else "Browser"))
+    if label == "browser" and app_key(app) and not is_browser:
+        # the planner said "browser" but the step's app is a Windows program in the catalog (Notepad, WhatsApp...)
+        return answer(DESKTOP, "a Windows application")
+    if user_owned(goal, node):
+        return answer(DESKTOP, "the user's own browser or open tab", own_app)
     if label != "browser" and _PROGRAM_PART.search(_norm(_node_text(node))):
         return answer(DESKTOP, "a part of the browser program, not a web page")
-    return answer(PLAYWRIGHT, "web work in NELLY's own browser", "Browser")
+    missing = playwright_unavailable()
+    if not missing:
+        return answer(PLAYWRIGHT, "web work in NELLY's own browser", "Browser")
+    code, why = missing
+    allowed = fallback_authorization(node, code)
+    if allowed["authorized"]:
+        return {**answer(DESKTOP, f"web work on the desktop executor: Playwright is unavailable ({code}) and the safety "
+                                  f"policy allowed it", own_app), "error_code": code, "fallback": allowed}
+    return {"backend": NO_BACKEND, "app": None, "corrected": False, "error_code": code, "fallback": allowed,
+            "reason": f"{why}. NELLY does not move web work to the desktop executor unless the safety policy allows it"}
+
+
+def fallback_authorization(node: dict, code: str) -> dict:
+    """The safety policy's answer to "may this web step run on the desktop executor instead?". Only an explicit yes
+    counts; the request carries no user words. {"authorized": bool, "reason", "policy"}."""
+    from graph.safety_port import get_safety                        # noqa: PLC0415
+    request = {"kind": "backend_fallback", "from": PLAYWRIGHT.name, "to": DESKTOP.name, "why": code,
+               "node_id": node.get("id"), "application": str(node.get("app") or "")[:80]}
+    try:
+        return get_safety().authorize_backend_fallback(request)
+    except Exception as e:                                          # noqa: BLE001  (no answer is a no)
+        return {"authorized": False, "policy": "unknown", "reason": f"the safety policy could not be asked ({type(e).__name__})"}
 
 
 def open_browser(app: str) -> tuple:

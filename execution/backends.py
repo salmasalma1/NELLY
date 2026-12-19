@@ -55,6 +55,32 @@ def playwright_enabled() -> bool:
     return os.getenv("NELLY_PLAYWRIGHT", "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def playwright_installed() -> bool:
+    """The Playwright package can be imported. Only looked up, never imported: no browser starts here."""
+    import importlib.util                                           # noqa: PLC0415
+    try:
+        return importlib.util.find_spec("playwright") is not None
+    except (ImportError, ValueError):
+        return False
+
+
+PLAYWRIGHT_OFF = "playwright_off"
+PLAYWRIGHT_NOT_INSTALLED = "playwright_not_installed"
+
+
+def playwright_unavailable() -> Optional[Tuple[str, str]]:
+    """None when web work can go to Playwright, else (code, what the user can do). Fixed text only.
+    A browser that is installed but fails to START is not known here: that is the browser worker's explicit failure."""
+    if not playwright_enabled():
+        return (PLAYWRIGHT_OFF, "this step is web work for NELLY's own browser, but the Playwright backend is off. "
+                                "Set NELLY_PLAYWRIGHT=1 to use it")
+    if not playwright_installed():
+        return (PLAYWRIGHT_NOT_INSTALLED, "this step is web work for NELLY's own browser, but Playwright is not installed. "
+                                          "Run  pip install -r requirements-browser.txt  and  "
+                                          "python -m playwright install chromium")
+    return None
+
+
 def browser_visible() -> bool:
     return os.getenv("NELLY_BROWSER_VISIBLE", "").strip().lower() in ("1", "true", "yes", "on")
 

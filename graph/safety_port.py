@@ -390,6 +390,27 @@ class Gate:
         """The action ran: its 'once' approval is spent. The next identical action asks again."""
         self.once_grants.pop(self._once_key(request), None)
 
+    def authorize_backend_fallback(self, request: dict) -> dict:
+        """May a step meant for one backend run on another (today: web work on the desktop executor when Playwright
+        cannot be used)? Only the configured safety module can allow it, explicitly:
+            authorize_backend_fallback(request) -> {"decision": "allow", "reason": "<why>", "policy_id": "<optional>"}
+        No such function (the mock has none), an exception, or any other answer -> not authorized.
+        `request` carries no user words: {"kind", "from", "to", "why", "node_id", "application"}.
+        Returns {"authorized": bool, "reason": str, "policy": str}, fixed or truncated text only."""
+        fn = getattr(self.backend, "authorize_backend_fallback", None) or \
+            getattr(getattr(self.backend, "mod", None), "authorize_backend_fallback", None)
+        if not callable(fn):
+            return {"authorized": False, "policy": self.name, "reason": "the safety policy has no rule that allows it"}
+        try:
+            answer = fn(dict(request))
+        except Exception as e:                                         # noqa: BLE001  (a crash is a no)
+            return {"authorized": False, "policy": self.name, "reason": f"the safety policy failed ({type(e).__name__})"}
+        why = answer.get("reason") if isinstance(answer, dict) else None
+        if isinstance(answer, dict) and answer.get("decision") == "allow" and isinstance(why, str) and why.strip():
+            return {"authorized": True, "policy": str(answer.get("policy_id") or self.name)[:80],
+                    "reason": " ".join(why.split())[:200]}
+        return {"authorized": False, "policy": self.name, "reason": "the safety policy did not allow it"}
+
 
 _gate = [None]
 _task_grant = [False]

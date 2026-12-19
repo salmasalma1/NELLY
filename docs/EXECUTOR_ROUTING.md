@@ -10,7 +10,20 @@ NELLY chooses by itself. The user describes the task and never names an executor
 | browser menus, extensions, bookmarks, saving files | Desktop Executor |
 | a Windows application | Desktop Executor |
 
-One-time setup: Playwright is installed and `NELLY_PLAYWRIGHT=1`. Until then everything runs on the Desktop Executor.
+One-time setup: Playwright is installed and `NELLY_PLAYWRIGHT=1`. Until then, web work in NELLY's own browser is **not run**:
+the step stops with a clear message saying what to set or install (backend `none`). It is never moved to the Desktop
+Executor quietly. Windows applications and the user's own open browser still run on the Desktop Executor.
+
+| Playwright | Web work in NELLY's own browser |
+|---|---|
+| on and installed | Playwright |
+| off, or not installed | explicit failure (`playwright_off` / `playwright_not_installed`), no worker runs |
+| off or not installed, and the safety policy says `allow` with a reason | Desktop Executor; the answer is kept as `backend_fallback` |
+| installed but fails to start or fails during the step | explicit failure of that step (`needs_review`), never the Desktop Executor |
+
+The fallback is asked of the configured safety module only: `authorize_backend_fallback(request)` must return
+`{"decision": "allow", "reason": "..."}`. A missing function, an error or any other answer is a no. The mock safety
+policy has no such function, so by default there is no fallback. The request it gets holds no user words.
 
 ## Who decides
 
@@ -21,7 +34,13 @@ One-time setup: Playwright is installed and `NELLY_PLAYWRIGHT=1`. Until then eve
    - in a mixed request each step is matched with its part of the request; if that is not clear, the user's own browser wins
 3. The **router** sends every action to that executor only.
 
-A corrected label is printed (`[route] ...`) and kept in the run trace (`backend`, `backend_reason`).
+A corrected label, a refusal and a fallback are printed (`[route] ...`) and kept in the run trace (`backend`,
+`backend_reason`, `backend_fallback`). These hold fixed text only, never the user's words.
+
+Four different things share the word "desktop": the **backend** `desktop` (the lane the router chooses), the setting
+`NELLY_EXECUTOR=desktop` (which code runs that lane: unset = `execution/desktop_adapter.py`, `desktop` =
+`execution/executor_bridge.py` -> `execution/desktop/`), the **folder** `execution/desktop/`, and `strategy_used` in an
+action's result, which is the evidence of the executor that actually ran.
 
 ## Three separate permissions
 
