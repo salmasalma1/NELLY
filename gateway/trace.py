@@ -110,6 +110,7 @@ def build_trace(state: dict, report: dict = None, full: bool = None) -> dict:
         return {
             "id": nid, "title": n.get("node"), "app": n.get("app"), "worker": n.get("worker"),
             "backend": n.get("backend"), "backend_reason": n.get("backend_reason"),
+            "backend_fallback": n.get("backend_fallback"),
             "resource": n.get("resource"), "depends_on": n.get("depends_on"),
             "flag": n.get("flag"), "steps": n.get("steps"), "status": n.get("status"),
             "history": n.get("history"),

@@ -40,15 +40,21 @@ def delegate_node(state: AgentState) -> dict:
     # Code decides the executor, from the user's own words and the step; the planner's label is only a proposal
     route = routing_policy.choose(state.get("goal", ""), node)
     node = {**node, "backend": route["backend"], "backend_reason": route["reason"], "app": route["app"] or node.get("app")}
+    if route.get("fallback"):                                  # the safety policy's answer, kept for the trace
+        node["backend_fallback"] = route["fallback"]
     question = None
     if route["backend"] == "desktop" and route["app"]:
         node["app"], question = routing_policy.open_browser(route["app"])
-    if route["corrected"]:
+    if route["corrected"] or route.get("fallback"):
         print(f"[route] {node.get('node')!r}: {route['backend']} ({route['reason']}); the plan said {node.get('worker')!r}")
     nodes = nodes[:idx] + [node] + nodes[idx + 1:]
     if control.cancelled():
         result = {"app": node.get("app"), "node": node.get("node"), "status": "cancelled",
                   "error": "cancelled by the user", "steps_done": []}
+    elif route["backend"] not in ("desktop", "playwright"):    # no executor may run it: nothing runs, the user is told
+        result = {"app": node.get("app"), "node": node.get("node"), "status": "needs_review", "backend": route["backend"],
+                  "reject_code": route.get("error_code") or "no_backend",
+                  "error": f"not run: {route['reason']}", "steps_done": [], "actions": []}
     elif question:
         result = {"app": node.get("app"), "node": node.get("node"), "status": "needs_input", "question": question,
                   "error": f"need your input: {question}", "steps_done": []}
@@ -57,7 +63,7 @@ def delegate_node(state: AgentState) -> dict:
         result = run_browser_subgraph(
             app=node.get("app", "Browser"), node=node.get("node", ""), steps=_hints(state, node),
             task_id=state.get("task_id", ""), flag=node.get("flag"), max_actions=node.get("max_actions"))
-    else:
+    else:                                                      # route["backend"] == "desktop"
         result = run_app_subgraph(
             app=node.get("app", "Notepad"), node=node.get("node", ""),
             steps=_hints(state, node), task_id=state.get("task_id", ""),

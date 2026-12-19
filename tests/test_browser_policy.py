@@ -174,10 +174,18 @@ import graph.subgraphs.browser_subgraph as W                            # noqa: 
 went = []
 D.run_app_subgraph = lambda **k: went.append("desktop") or {"status": "completed", "steps_done": []}
 W.run_browser_subgraph = lambda **k: went.append("browser") or {"status": "completed", "steps_done": []}
+import execution.routing_policy as RP                                   # noqa: E402
+installed_check = RP.playwright_unavailable
+outs = []
 for on, worker, app in (("1", "browser", "Browser"), ("1", "native", "Notepad"), ("0", "browser", "Browser")):
     os.environ["NELLY_PLAYWRIGHT"] = on
-    D.delegate_node({"nodes": [{"node": "n", "app": app, "worker": worker}], "current_node_idx": 0})
-assert went == ["browser", "desktop", "desktop"], went             # the full routing rules: tests/test_routing_policy.py
+    # "1" here means "on and installed" whether or not this machine has the package; "0" uses the real check
+    RP.playwright_unavailable = (lambda: None) if on == "1" else installed_check
+    outs.append(D.delegate_node({"nodes": [{"node": "n", "app": app, "worker": worker}], "current_node_idx": 0}))
+RP.playwright_unavailable = installed_check
+# switched off: the web step runs on NO executor (never quietly on the desktop); the full rules: tests/test_routing_policy.py
+assert went == ["browser", "desktop"], went
+assert outs[2]["last_sub_result"]["status"] == "needs_review" and outs[2]["nodes"][0]["backend"] == "none", outs[2]
 
 # 7) the store: no page text, no page title
 from persistence.redact import redact                                   # noqa: E402

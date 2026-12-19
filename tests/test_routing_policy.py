@@ -7,6 +7,11 @@ os.environ.update(NELLY_PERSIST="0", NELLY_DRY_RUN="1", NELLY_PLAYWRIGHT="1")
 os.environ.pop("NELLY_LIVE_INPUT", None)
 from execution import desktop_adapter, routing_policy as R             # noqa: E402
 
+# These rules are about WHICH executor; "Playwright is on and installed" is assumed here (no browser is ever started).
+# Unavailable Playwright is tested in section 5 and in tests/test_routing_unavailable.py.
+REAL_CHECK = R.playwright_unavailable
+R.playwright_unavailable = lambda: None
+
 
 def step(text="Browser: find it", worker="browser", app="Browser", **kw):
     return {"node": text, "worker": worker, "app": app, "flag": "it is shown", "steps": ["do it"], **kw}
@@ -78,10 +83,15 @@ assert goes("remove the ad blocker", "Chrome: remove the extension", worker="nat
 assert goes("do the thing", "Browser: reply in the user's open Gmail tab") == "desktop"
 assert goes("do the thing", "Chrome: scroll the tab that is already open", "native", "Chrome") == "desktop"
 
-# 5) switched off: everything is as it was, nothing is corrected
+# 5) switched off: web work is an explicit failure (backend "none"), never the desktop; the user's own browser is still
+#    desktop work. The full rules for unavailable Playwright and the safety fallback: tests/test_routing_unavailable.py
+R.playwright_unavailable = REAL_CHECK
 os.environ["NELLY_PLAYWRIGHT"] = "0"
-assert all(R.choose(g, step())["backend"] == "desktop" and not R.choose(g, step())["corrected"] for g in (WEB[0], OWN[0]))
+off = R.choose(WEB[0], step())
+assert off["backend"] == "none" and off["error_code"] == "playwright_off" and "NELLY_PLAYWRIGHT=1" in off["reason"], off
+assert R.choose(OWN[0], step())["backend"] == "desktop"
 os.environ["NELLY_PLAYWRIGHT"] = "1"
+R.playwright_unavailable = lambda: None
 
 # 6) the real delegate node: label and executor, the app to use, data handed on, and no second executor after a failure
 import graph.nodes.delegate as D                                        # noqa: E402
