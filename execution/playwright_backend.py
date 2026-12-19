@@ -123,6 +123,12 @@ class _Browser:
         self._acted = False              # the running operation has started to change the page
         self._refused_site = None        # a site the page tried to open without permission
         self.notes = []                  # pop-ups and downloads that were refused
+        # Life-cycle events (start, context launch / reuse / failure, pages), for the trace. Facts only: no page text,
+        # no address. Kept for the whole process; a caller reads the part added since it started.
+        self.events = []
+
+    def _event(self, name: str, **facts):
+        self.events.append({"event": name, "time": time.strftime("%Y-%m-%dT%H:%M:%S"), **facts})
 
     # ------------------------------------------------------------ thread
     def _start_thread(self):
@@ -176,10 +182,12 @@ class _Browser:
     # ------------------------------------------------------------ life cycle (browser thread)
     async def _open(self):
         if self._context is not None:
+            self._event("context.reused", pages=len(self._pages))
             return
         try:
             from playwright.async_api import async_playwright            # noqa: PLC0415
         except ImportError:
+            self._event("playwright.unavailable", reason="the playwright package is not installed")
             raise BrowserError("backend_unavailable", INSTALL) from None
         from execution.backends import browser_visible                   # noqa: PLC0415
         folder = profile_dir()
@@ -189,25 +197,33 @@ class _Browser:
             options["executable_path"] = os.environ["NELLY_BROWSER_PATH"]
         else:
             options["channel"] = os.getenv("NELLY_BROWSER_CHANNEL") or "chromium"
+        launch = {"profile_dir": folder, "profile": "nelly-own", "headless": options["headless"],
+                  "channel": options.get("channel"), "custom_executable": "executable_path" in options}
         try:
             self._pw = await async_playwright().start()
+            self._event("playwright.started")
             self._context = await self._pw.chromium.launch_persistent_context(folder, **options)
         except Exception as e:                                           # noqa: BLE001
+            self._event("context.launch_failed", error_type=type(e).__name__, **launch)
             await self._shutdown()
             raise BrowserError("backend_unavailable", _start_failure(e)) from None
+        self._event("context.launched", **launch)
         self._context.set_default_timeout(ACTION_MS)
         self._context.set_default_navigation_timeout(PAGE_MS)
         await self._context.route("**/*", self._guard)
         self._context.on("page", self._new_page)
         for p in self._context.pages:
             self._new_page(p)
-        if not self._pages:
+        if self._pages:
+            self._event("page.opened_with_context", pages=len(self._pages))
+        else:
             await self._context.new_page()
 
     def _new_page(self, page):
         if page in self._pages:
             return
         self._pages.append(page)
+        self._event("page.created", pages=len(self._pages))
         page.on("dialog", lambda d: asyncio.ensure_future(self._say_no(d)))
         page.on("download", lambda d: asyncio.ensure_future(self._no_download(d)))
 
