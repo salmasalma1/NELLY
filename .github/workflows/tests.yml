@@ -1,0 +1,49 @@
+# Offline tests on every pull request and every push to main.
+# No secrets, no API key, no real clicks: tests/run_all.py fakes the model and forces NELLY_DRY_RUN=1.
+# torch, PaddleOCR and Playwright's browser are left out (large, slow): the tests that need them report SKIP, so a
+# green check does not cover the vision models or a real browser. Playwright's Python package alone is installed.
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  offline:
+    name: offline tests (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"                 # Arabic text in the tests' output
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1        # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0    # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      # The project's own pins, without the heavy packages, so there is no second list to keep in step
+      - name: Install the light packages
+        run: |
+          grep -h -v -E '^[[:space:]]*(-r|paddleocr)' requirements.txt requirements-vision-base.txt requirements-browser.txt > "$RUNNER_TEMP/ci-requirements.txt"
+          cat "$RUNNER_TEMP/ci-requirements.txt"
+          python -m pip install --disable-pip-version-check -r "$RUNNER_TEMP/ci-requirements.txt"
+
+      - name: Run the offline tests
+        run: python tests/run_all.py
