@@ -1,6 +1,5 @@
 
-"""Safe, transactional migration to NELLY application database schema v2."""
-
+"""Safe, transactional migration to NELLY application database schema v3."""
 from __future__ import annotations
 
 import argparse
@@ -225,8 +224,156 @@ def _copy_legacy_audit(conn: sqlite3.Connection) -> int:
     return len(rows)
 
 
+def _migrate_v2_to_v3(conn: sqlite3.Connection) -> None:
+    """Upgrade v2 actions table to support task-level approval scope."""
+
+    if not _table_exists(conn, "actions"):
+        raise RuntimeError(
+            "Schema version 2 exists, but the actions table is missing."
+        )
+
+    action_columns = _columns(conn, "actions")
+
+    required_columns = {
+        "action_id",
+        "checkpoint_id",
+        "task_id",
+        "plan_id",
+        "node_id",
+        "action_type",
+        "element_id",
+        "risk_level",
+        "decision",
+        "policy_id",
+        "policy_mode",
+        "approval_id",
+        "approval_scope",
+        "proposal_hash",
+        "reason",
+        "reject_code",
+        "result_status",
+        "executor",
+        "execution_mode",
+        "evidence_json",
+        "screenshot_ref",
+        "latency_ms",
+        "created_at",
+        "started_at",
+        "completed_at",
+    }
+
+    missing = required_columns - action_columns
+    if missing:
+        raise RuntimeError(
+            "Cannot migrate v2 actions table. Missing columns: "
+            + ", ".join(sorted(missing))
+        )
+
+    conn.execute("""
+        CREATE TABLE actions_v3 (
+            action_id       TEXT PRIMARY KEY,
+            checkpoint_id   TEXT,
+            task_id          TEXT NOT NULL,
+            plan_id          TEXT,
+            node_id          TEXT,
+            action_type      TEXT NOT NULL,
+            element_id       TEXT,
+            risk_level       TEXT,
+            decision         TEXT NOT NULL DEFAULT 'not_required'
+                             CHECK (decision IN (
+                                 'approved', 'rejected',
+                                 'needs_user_approval', 'blocked',
+                                 'not_required'
+                             )),
+            policy_id        TEXT,
+            policy_mode      TEXT,
+            approval_id      TEXT,
+            approval_scope   TEXT
+                             CHECK (
+                                 approval_scope IS NULL OR
+                                 approval_scope IN (
+                                     'once', 'session', 'task', 'always'
+                                 )
+                             ),
+            proposal_hash    TEXT,
+            reason           TEXT,
+            reject_code      TEXT,
+            result_status    TEXT NOT NULL DEFAULT 'pending'
+                             CHECK (result_status IN (
+                                 'pending', 'success', 'failed', 'partial',
+                                 'blocked', 'cancelled',
+                                 'awaiting_confirmation',
+                                 'unknown', 'dry_run'
+                             )),
+            executor         TEXT,
+            execution_mode   TEXT,
+            evidence_json    TEXT,
+            screenshot_ref   TEXT,
+            latency_ms       INTEGER,
+            created_at       TEXT NOT NULL,
+            started_at       TEXT,
+            completed_at     TEXT,
+            FOREIGN KEY (checkpoint_id)
+                REFERENCES checkpoints(checkpoint_id),
+            FOREIGN KEY (task_id)
+                REFERENCES tasks(task_id),
+            FOREIGN KEY (plan_id)
+                REFERENCES plans(plan_id)
+        )
+    """)
+
+    columns = [
+        "action_id",
+        "checkpoint_id",
+        "task_id",
+        "plan_id",
+        "node_id",
+        "action_type",
+        "element_id",
+        "risk_level",
+        "decision",
+        "policy_id",
+        "policy_mode",
+        "approval_id",
+        "approval_scope",
+        "proposal_hash",
+        "reason",
+        "reject_code",
+        "result_status",
+        "executor",
+        "execution_mode",
+        "evidence_json",
+        "screenshot_ref",
+        "latency_ms",
+        "created_at",
+        "started_at",
+        "completed_at",
+    ]
+
+    column_sql = ", ".join(columns)
+
+    conn.execute(
+        f"""
+        INSERT INTO actions_v3 ({column_sql})
+        SELECT {column_sql}
+        FROM actions
+        """
+    )
+
+    conn.execute("DROP TABLE actions")
+    conn.execute("ALTER TABLE actions_v3 RENAME TO actions")
+
+    # Recreate indexes and record schema version 3.
+    _execute_schema(conn)
+
+
+
+
+
+
+
 def migrate_database(database_path: str | Path) -> dict:
-    """Create a fresh v2 database or safely migrate a legacy database."""
+    """Create a fresh v3 database or safely migrate an existing database."""
     database_path = Path(database_path).expanduser().resolve()
     database_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -245,16 +392,49 @@ def migrate_database(database_path: str | Path) -> dict:
         if "schema_version" in existing_tables:
             versions = {
                 row["version"]
-                for row in conn.execute("SELECT version FROM schema_version")
+                for row in conn.execute(
+                    "SELECT version FROM schema_version"
+                )
             }
 
-            if 2 in versions:
+            # Version 3 is the current schema.
+            if 3 in versions:
                 return {
                     "status": "already_current",
                     "database": str(database_path),
                     "steps_migrated": 0,
                     "audit_entries_migrated": 0,
                 }
+
+            # Upgrade an existing v2 database to v3.
+            if 2 in versions:
+                conn.execute("BEGIN IMMEDIATE")
+
+                try:
+                    _migrate_v2_to_v3(conn)
+
+                    violations = conn.execute(
+                        "PRAGMA foreign_key_check"
+                    ).fetchall()
+
+                    if violations:
+                        raise RuntimeError(
+                            "Foreign-key validation failed during v2 to v3 "
+                            f"migration: {[tuple(row) for row in violations]}"
+                        )
+
+                    conn.commit()
+
+                    return {
+                        "status": "migrated",
+                        "database": str(database_path),
+                        "steps_migrated": 0,
+                        "audit_entries_migrated": 0,
+                    }
+
+                except Exception:
+                    conn.rollback()
+                    raise
 
         if "steps" in existing_tables and "nodes" in existing_tables:
             raise RuntimeError(
@@ -268,7 +448,10 @@ def migrate_database(database_path: str | Path) -> dict:
                 "Manual inspection is required; no changes were made."
             )
 
-        if "audit_log" in existing_tables and "audit_log_legacy" in existing_tables:
+        if (
+            "audit_log" in existing_tables
+            and "audit_log_legacy" in existing_tables
+        ):
             raise RuntimeError(
                 "Both audit_log and audit_log_legacy already exist. "
                 "Manual inspection is required; no changes were made."
@@ -281,7 +464,9 @@ def migrate_database(database_path: str | Path) -> dict:
             conn.execute("ALTER TABLE steps RENAME TO steps_legacy")
 
         if "audit_log" in existing_tables:
-            conn.execute("ALTER TABLE audit_log RENAME TO audit_log_legacy")
+            conn.execute(
+                "ALTER TABLE audit_log RENAME TO audit_log_legacy"
+            )
 
         # Existing checkpoint structure is part of the public API.
         if "checkpoints" in existing_tables:
@@ -314,11 +499,14 @@ def migrate_database(database_path: str | Path) -> dict:
         if _table_exists(conn, "audit_log_legacy"):
             conn.execute("DROP TABLE audit_log_legacy")
 
-        violations = conn.execute("PRAGMA foreign_key_check").fetchall()
+        violations = conn.execute(
+            "PRAGMA foreign_key_check"
+        ).fetchall()
 
         if violations:
             raise RuntimeError(
-                f"Foreign-key validation failed: {[tuple(row) for row in violations]}"
+                "Foreign-key validation failed: "
+                f"{[tuple(row) for row in violations]}"
             )
 
         conn.commit()
@@ -338,9 +526,10 @@ def migrate_database(database_path: str | Path) -> dict:
         conn.close()
 
 
+
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Migrate the NELLY application database to schema v2."
+        description="Migrate the NELLY application database to schema v3."
     )
     parser.add_argument(
         "database",

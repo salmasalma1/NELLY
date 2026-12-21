@@ -79,11 +79,25 @@ def start_task(init, goal):
 
 def _safe_node_status(status):
     allowed = {
-        "pending", "running", "awaiting_approval", "succeeded",
-        "verified", "failed", "needs_input", "cancelled", "dry_run",
-        "superseded", "denied", "skipped",
+        "pending",
+        "running",
+        "awaiting_approval",
+        "succeeded",
+        "verified",
+        "failed",
+        "needs_input",
+        "cancelled",
+        "dry_run",
+        "superseded",
+        "denied",
+        "skipped",
     }
-    return status if status in allowed else "pending"
+
+    if not isinstance(status, str) or status not in allowed:
+        raise ValueError(f"Unsupported node status: {status!r}")
+
+    return status
+
 
 
 def _node_round(node, fallback):

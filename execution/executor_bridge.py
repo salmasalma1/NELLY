@@ -72,6 +72,9 @@ def live_requested() -> bool:
     on = lambda k: os.getenv(k, "").strip().lower() in ("1", "true", "yes")          # noqa: E731
     return on("NELLY_LIVE_INPUT") and not on("NELLY_DRY_RUN")
 
+def execution_mode() -> str:
+    """Return the mode selected by the executor bridge."""
+    return "live" if live_requested() else "dry_run"
 
 class _ControlStop(threading.Event):
     """The desktop executor checks stop.is_set() before every input event; our stop switch is graph.control. One flag for both."""

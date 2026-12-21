@@ -61,8 +61,10 @@ def _safe_status(status):
         "skipped",
     }
 
-    return status if status in allowed else "pending"
+    if not isinstance(status, str) or status not in allowed:
+        raise ValueError(f"Unsupported checkpoint step status: {status!r}")
 
+    return status
 
 def save_checkpoint(state, path=None):
     """Persist one redacted AgentState snapshot and safe node metadata."""

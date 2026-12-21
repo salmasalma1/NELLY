@@ -42,6 +42,7 @@ for action in ALLOWED:
     for element, obs in ((el, "shot-1"), ({}, None)):
         r = A._build_request({"action": action, "params": PARAMS.get(action, {}), "element": element,
                               "observation_id": obs}, "Notepad", "t1")
+        r["execution_mode"] = "dry_run"
         ok(REQ, r, action)
         requests.append(r)
 assert any("destructive" in r for r in requests) and any("destructive" not in r for r in requests)

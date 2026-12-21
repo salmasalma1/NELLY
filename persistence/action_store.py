@@ -1,11 +1,13 @@
 
-"""Strict persistence for action intents and outcomes.
+"""Strict persistence for action intents, safety decisions and outcomes.
 
 Only operational metadata is stored. Request parameters, typed text, URLs,
 page content and executor output are deliberately excluded.
 """
 
+import json
 import os
+import re
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
@@ -64,20 +66,55 @@ def _ensure_database():
     migrate_database(database_path())
 
 
-def _execution_mode():
-    live = os.getenv("NELLY_LIVE_INPUT", "").lower() in (
-        "1", "true", "yes", "on"
-    )
+def _execution_mode(request):
+    """Read and validate the execution mode fixed by the request."""
+    if not isinstance(request, dict):
+        raise ActionPersistenceError(
+            "Execution mode requires an execution request"
+        )
 
-    return "live" if live else "dry_run"
+    mode = request.get("execution_mode")
+
+    if mode not in ("live", "dry_run"):
+        raise ActionPersistenceError(
+            f"Invalid or missing execution_mode: {mode!r}"
+        )
+
+    return mode
+
+
+def _safe_text(value, limit=300):
+    """Keep short metadata while removing common sensitive content."""
+
+    if not isinstance(value, str):
+        return None
+
+    value = re.sub(r"[\x00-\x1f\x7f]", " ", value)
+    value = re.sub(r"https?://\S+", "[redacted-url]", value)
+    value = re.sub(
+        r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
+        "[redacted-email]",
+        value,
+    )
+    value = re.sub(r"""(['"]).*?\1""", "[redacted]", value)
+
+    return value.strip()[:limit] or None
+
+
+def _safe_metadata(value, limit=200):
+    """Accept only short string metadata values."""
+
+    if not isinstance(value, str):
+        return None
+
+    return _safe_text(value, limit)
 
 
 def _ensure_action_context(con, request, task_id, now, executor):
     """Ensure the task, plan and node exist before inserting an action."""
 
-    mode = _execution_mode()
+    mode = _execution_mode(request)
 
-    # The task is the root parent record.
     con.execute(
         """
         INSERT OR IGNORE INTO tasks (
@@ -93,12 +130,9 @@ def _ensure_action_context(con, request, task_id, now, executor):
     node_id = request.get("node_id")
     round_number = request.get("round")
 
-    # Preserve compatibility with older callers that do not provide
-    # planning metadata. A legacy node_id alone is not a plan reference.
     if not plan_id and round_number is None:
         return
 
-    # Once plan metadata is supplied, require the complete set.
     if not plan_id or not node_id or round_number is None:
         raise ActionPersistenceError(
             "Planning metadata requires plan_id, node_id and round"
@@ -131,7 +165,6 @@ def _ensure_action_context(con, request, task_id, now, executor):
             "Plan ID does not match the task ID and planning round"
         )
 
-    # Create the plan if lifecycle persistence has not created it yet.
     con.execute(
         """
         INSERT OR IGNORE INTO plans (
@@ -142,7 +175,6 @@ def _ensure_action_context(con, request, task_id, now, executor):
         (plan_id, task_id, round_number, now),
     )
 
-    # Confirm that an existing plan belongs to this task and round.
     existing_plan = con.execute(
         """
         SELECT task_id, round
@@ -162,8 +194,6 @@ def _ensure_action_context(con, request, task_id, now, executor):
             f"Plan {plan_id} belongs to a different task or round"
         )
 
-    # Create the operational node record if it does not exist.
-    # Lifecycle persistence can later update its status and verification.
     con.execute(
         """
         INSERT OR IGNORE INTO nodes (
@@ -206,8 +236,221 @@ def _ensure_action_context(con, request, task_id, now, executor):
         )
 
 
+def record_safety_decision(request, verdict):
+    """Persist a safety verdict before any executor dispatch."""
+
+    if not persistence_enabled():
+        return False
+    if not isinstance(request, dict):
+       raise ActionPersistenceError(
+            "Safety decision requires an action request dictionary"
+        )
+    if not isinstance(verdict, dict):
+        raise ActionPersistenceError(
+            "Safety verdict must be a dictionary"
+        )
+
+    action_id = request.get("action_id")
+    task_id = request.get("task_id")
+    action_type = str(request.get("action_type") or "").lower()
+    decision = str(verdict.get("decision") or "").strip().lower()
+
+    allowed = {
+        "approved",
+        "rejected",
+        "blocked",
+        "needs_user_approval",
+    }
+
+    if not action_id or not task_id or not action_type:
+        raise ActionPersistenceError(
+            "Safety decision requires action_id, task_id and action_type"
+        )
+
+    if decision not in allowed:
+        raise ActionPersistenceError(
+            f"Unsupported safety decision: {decision!r}"
+        )
+
+    if verdict.get("action_id") not in (None, action_id):
+        raise ActionPersistenceError("Safety verdict action_id mismatch")
+
+    if verdict.get("task_id") not in (None, task_id):
+        raise ActionPersistenceError("Safety verdict task_id mismatch")
+
+    approval_scope = verdict.get("approval_scope")
+
+    if approval_scope not in (None, "once", "session", "task", "always"):
+        raise ActionPersistenceError(
+            f"Unsupported approval scope: {approval_scope!r}"
+        )
+
+    _ensure_database()
+    now = _now()
+    mode = _execution_mode(request)
+
+    reason = None
+
+    result_status = {
+        "approved": "pending",
+        "rejected": "blocked",
+        "blocked": "blocked",
+        "needs_user_approval": "awaiting_confirmation",
+    }[decision]
+
+    metadata = {
+        "policy_id": _safe_metadata(verdict.get("policy_id")),
+        "policy_mode": _safe_metadata(verdict.get("policy_mode")),
+        "approval_id": _safe_metadata(verdict.get("approval_id")),
+        "approval_scope": approval_scope,
+        "proposal_hash": _safe_metadata(verdict.get("proposal_hash")),
+        "reject_code": _safe_metadata(verdict.get("reject_code")),
+    }
+
+    try:
+        with closing(_connect()) as con, con:
+
+            _ensure_action_context(
+                con,
+                request,
+                task_id,
+                now,
+                "safety",
+            )
+
+            existing = con.execute(
+                """
+                SELECT decision, result_status, started_at,
+                       completed_at, task_id, action_type
+                FROM actions
+                WHERE action_id = ?
+                """,
+                (action_id,),
+            ).fetchone()
+
+            if existing:
+                old_decision, old_status, started_at, completed_at, old_task, old_type = existing
+
+                if old_task != task_id or old_type != action_type:
+                    raise ActionPersistenceError(
+                        f"Action {action_id} has conflicting identity metadata"
+                    )
+
+                if started_at is not None or completed_at is not None:
+                    raise ActionPersistenceError(
+                        f"Action {action_id} has already entered execution"
+                    )
+
+                if old_decision in ("rejected", "blocked") and decision != old_decision:
+                    raise ActionPersistenceError(
+                        f"Action {action_id} already has a final safety decision"
+                    )
+
+                if old_status not in (
+                    "pending",
+                    "awaiting_confirmation",
+                    "blocked",
+                ):
+                    raise ActionPersistenceError(
+                        f"Action {action_id} already has a final result"
+                    )
+
+                con.execute(
+                    """
+                    UPDATE actions
+                    SET decision = ?,
+                        policy_id = ?,
+                        policy_mode = ?,
+                        approval_id = ?,
+                        approval_scope = ?,
+                        proposal_hash = ?,
+                        reason = ?,
+                        reject_code = ?,
+                        result_status = ?
+                    WHERE action_id = ?
+                    """,
+                    (
+                        decision,
+                        metadata["policy_id"],
+                        metadata["policy_mode"],
+                        metadata["approval_id"],
+                        metadata["approval_scope"],
+                        metadata["proposal_hash"],
+                        reason,
+                        metadata["reject_code"],
+                        result_status,
+                        action_id,
+                    ),
+                )
+
+            else:
+                con.execute(
+                    """
+                    INSERT INTO actions (
+                        action_id, task_id, plan_id, node_id,
+                        action_type, element_id, risk_level,
+                        decision, policy_id, policy_mode,
+                        approval_id, approval_scope, proposal_hash,
+                        reason, reject_code, result_status,
+                        execution_mode, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        action_id,
+                        task_id,
+                        request.get("plan_id"),
+                        request.get("node_id"),
+                        action_type,
+                        request.get("target_element_id"),
+                        _safe_metadata(verdict.get("risk_level"))
+                        or _safe_metadata(request.get("risk_level")),
+                        decision,
+                        metadata["policy_id"],
+                        metadata["policy_mode"],
+                        metadata["approval_id"],
+                        metadata["approval_scope"],
+                        metadata["proposal_hash"],
+                        reason,
+                        metadata["reject_code"],
+                        result_status,
+                        mode,
+                        now,
+                    ),
+                )
+
+            con.execute(
+                """
+                INSERT INTO audit_log (
+                    task_id, action_id, safety_decision,
+                    event_type, details_json, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    task_id,
+                    action_id,
+                    decision,
+                    "safety_decision",
+                    json.dumps(metadata),
+                    now,
+                ),
+            )
+
+        return True
+
+    except ActionPersistenceError:
+        raise
+
+    except Exception as exc:
+        raise ActionPersistenceError(
+            f"Could not persist safety decision: "
+            f"{type(exc).__name__}: {exc}"
+        ) from exc
+
+
 def record_action_intent(request, executor):
-    """Persist intent before dispatch. Raises if persistence is unavailable."""
+    """Persist execution intent before dispatch."""
 
     if not persistence_enabled():
         return False
@@ -223,7 +466,7 @@ def record_action_intent(request, executor):
 
     _ensure_database()
     now = _now()
-    mode = _execution_mode()
+    mode = _execution_mode(request)
 
     try:
         with closing(_connect()) as con, con:
@@ -236,59 +479,73 @@ def record_action_intent(request, executor):
                 executor,
             )
 
-            try:
+            existing = con.execute(
+                """
+                SELECT decision, result_status, started_at,
+                       completed_at, task_id, action_type
+                FROM actions
+                WHERE action_id = ?
+                """,
+                (action_id,),
+            ).fetchone()
+
+            if existing:
+                decision, status, started_at, completed_at, old_task, old_type = existing
+
+                if old_task != task_id or old_type != action_type:
+                    raise ActionPersistenceError(
+                        f"Action {action_id} has conflicting identity metadata"
+                    )
+
+                if decision != "approved":
+                    raise ActionPersistenceError(
+                        f"Action {action_id} cannot execute: "
+                        f"safety decision is {decision}"
+                    )
+
+                if started_at is not None or completed_at is not None:
+                    raise DuplicateActionIntentError(
+                        f"Action {action_id} was already dispatched"
+                    )
+
+                if status != "pending":
+                    raise ActionPersistenceError(
+                        f"Action {action_id} cannot execute "
+                        f"with result status {status}"
+                    )
+
                 con.execute(
                     """
-                    INSERT INTO actions (
-                        action_id, task_id, plan_id, node_id,
-                        action_type, element_id, risk_level,
-                        decision, result_status, executor,
-                        execution_mode, created_at, started_at
-                    )
-                    VALUES (
-                        ?, ?, ?, ?, ?, ?, ?,
-                        'approved', 'pending', ?, ?, ?, ?
-                    )
+                    UPDATE actions
+                    SET executor = ?,
+                        execution_mode = ?,
+                        started_at = ?
+                    WHERE action_id = ?
                     """,
-                    (
-                        action_id,
-                        task_id,
-                        request.get("plan_id"),
-                        request.get("node_id"),
-                        action_type,
-                        request.get("target_element_id"),
-                        request.get("risk_level"),
-                        executor,
-                        mode,
-                        now,
-                        now,
-                    ),
+                    (executor, mode, now, action_id),
                 )
 
-            except sqlite3.IntegrityError as exc:
-                existing = con.execute(
-                    "SELECT 1 FROM actions WHERE action_id = ?",
-                    (action_id,),
-                ).fetchone()
-
-                if existing:
-                    raise DuplicateActionIntentError(
-                        f"Action {action_id} was already recorded; "
-                        "refusing to execute it again"
-                    ) from exc
-
-                raise
+            else:
+                raise ActionPersistenceError(
+                    f"Action {action_id} has no persisted safety decision"
+                )
 
         return True
 
     except ActionPersistenceError:
         raise
 
+    except sqlite3.IntegrityError as exc:
+        raise DuplicateActionIntentError(
+            f"Action {action_id} could not be recorded: {exc}"
+        ) from exc
+
     except Exception as exc:
         raise ActionPersistenceError(
             f"Could not persist action intent: "
             f"{type(exc).__name__}: {exc}"
         ) from exc
+
 
 
 def record_action_outcome(request, executor, result=None, unknown=False):
@@ -334,14 +591,20 @@ def record_action_outcome(request, executor, result=None, unknown=False):
                 )
 
             execution_mode = existing[0]
+            raw_status = result.get("status")
 
-            # A dry-run intent must never become a real success.
-            if (
+            # Preserve actual failures and cancellations in dry-run mode.
+            is_dry_run = (
                 execution_mode == "dry_run"
                 or output.get("dry_run")
-                or result.get("status") == "dry_run"
-            ):
-                status = "dry_run"
+                or raw_status == "dry_run"
+            )
+
+            if is_dry_run:
+                if raw_status in ("failed", "blocked", "cancelled"):
+                    status = raw_status
+                else:
+                    status = "dry_run"
 
             elif unknown or output.get("may_have_acted"):
                 status = "unknown"
@@ -355,7 +618,7 @@ def record_action_outcome(request, executor, result=None, unknown=False):
                     "cancelled": "cancelled",
                     "awaiting_confirmation": "awaiting_confirmation",
                     "unknown": "unknown",
-                }.get(result.get("status"), "unknown")
+                }.get(raw_status, "unknown")
 
             con.execute(
                 """

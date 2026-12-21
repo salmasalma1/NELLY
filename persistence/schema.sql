@@ -1,6 +1,6 @@
 
 -- NELLY application database schema.
--- Version 2: tasks, plans, nodes, actions and lifecycle audit.
+-- Version 3: adds task-level approval scope.
 -- LangGraph checkpoints remain in a separate database.
 
 PRAGMA foreign_keys = ON;
@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS actions (
     approval_id     TEXT,
     approval_scope  TEXT
                     CHECK (approval_scope IS NULL OR
-                           approval_scope IN ('once', 'session', 'always')),
+                           approval_scope IN ('once', 'session', 'task', 'always')),
     proposal_hash   TEXT,
     reason          TEXT,
     reject_code     TEXT,
@@ -183,4 +183,4 @@ CREATE INDEX IF NOT EXISTS idx_audit_action
     ON audit_log(action_id);
 
 INSERT OR IGNORE INTO schema_version (version, applied_at, description)
-VALUES (2, datetime('now'), 'Initial NELLY persistence schema v2');
+VALUES (3, datetime('now'), 'NELLY persistence schema v3: task approval scope');

@@ -14,11 +14,11 @@ import unicodedata
 import uuid
 
 import llm
-
+from execution.desktop_adapter import live_requested as browser_live_requested
 from execution import router
 from execution.backends import PLAYWRIGHT
 from execution.resources import LOCKS, ResourceBusy, ResourceCancelled
-
+from persistence.action_store import record_safety_decision
 from graph import browser_policy as policy
 from graph import control
 
@@ -289,6 +289,7 @@ def build_request(
     request = {
         "action_id": str(uuid.uuid4()),
         "task_id": task_id,
+        "execution_mode": "live" if browser_live_requested() else "dry_run",
         "node_id": node_id,
         "plan_id": plan_id,
         "round": round_number,
@@ -338,6 +339,7 @@ def _approve(request, sub) -> bool:
     verdict = normalize_decision(
         get_safety().check(request)
     )
+    record_safety_decision(request, verdict)
 
     sub["last_safety_decision"] = verdict
     word = verdict["decision"]

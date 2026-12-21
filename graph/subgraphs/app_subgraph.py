@@ -14,6 +14,10 @@ from typing import TypedDict, Optional
 import os
 import time
 import uuid
+from persistence.action_store import (
+    record_safety_decision,
+    ActionPersistenceError,
+)
 
 try:
     from execution import desktop_adapter, router
@@ -222,6 +226,7 @@ def _build_request(
     req = {
         "action_id": str(uuid.uuid4()),
         "task_id": task_id,
+        "execution_mode": desktop_adapter.execution_mode(),
         "node_id": node_id,
         "plan_id": plan_id,
         "round": round_number,
@@ -423,6 +428,7 @@ def _bring_app_forward(
         verdict = normalize_decision(
             get_safety().check(req)
         )
+        record_safety_decision(req, verdict)
 
         if verdict["decision"] != APPROVED:
             _record_action(
@@ -444,8 +450,10 @@ def _bring_app_forward(
             ran=True,
         )
 
+    except ActionPersistenceError:
+     raise
     except Exception:
-        pass
+     pass
 
 
 def _focus_before_first_look(
@@ -581,6 +589,7 @@ def _perform(
     verdict = normalize_decision(
         safety.check(req)
     )
+    record_safety_decision(req, verdict)
 
     sub_result["last_safety_decision"] = verdict
 

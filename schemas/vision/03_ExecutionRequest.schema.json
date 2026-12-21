@@ -1,3 +1,4 @@
+
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:nelly:contracts:03_executionrequest",
@@ -17,6 +18,20 @@
     },
     "task_id": {
       "type": "string"
+    },
+    "execution_mode": {
+    "type": "string",
+    "enum": ["live", "dry_run"]
+    },
+    "node_id": {
+      "type": ["string", "null"]
+    },
+    "plan_id": {
+      "type": ["string", "null"]
+    },
+    "round": {
+      "type": ["integer", "null"],
+      "minimum": 1
     },
     "action_type": {
       "type": "string",

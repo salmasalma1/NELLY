@@ -52,6 +52,12 @@ def live_requested() -> bool:
     on = lambda k: os.getenv(k, "").lower() in ("1", "true", "yes")          # noqa: E731
     return on("NELLY_LIVE_INPUT") and not on("NELLY_DRY_RUN")
 
+def execution_mode() -> str:
+    """Return the actual mode this adapter will use."""
+    if not live_requested():
+        return "dry_run"
+
+    return "live" if _load_pyautogui() is not None else "dry_run"
 
 def _dry_requested() -> bool:
     return not live_requested()
